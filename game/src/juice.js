@@ -1,10 +1,7 @@
 // Juice by hand, following the game-littlejs patterns: trauma-squared screen
 // shake decaying at 1.8/s, brief hitstop on hits, a pooled particle burst,
 // and floating text. Juice only reads events; it never changes game state.
-// Everything is gated behind prefers-reduced-motion, flashing stays slow.
-
 const POOL_SIZE = 500;
-
 export class Juice {
   constructor(stageEl, canvas, floaterLayer) {
     this.stage = stageEl;
@@ -20,21 +17,17 @@ export class Juice {
     }
     this.time = 0;
   }
-
   addTrauma(amount) {
     if (this.reduced) return;
     this.trauma = Math.min(1, this.trauma + amount);
   }
-
   hitstop(seconds) {
     if (this.reduced) return;
     this.freezeUntil = Math.max(this.freezeUntil, performance.now() + seconds * 1000);
   }
-
   get frozen() {
     return performance.now() < this.freezeUntil;
   }
-
   burst(x, y, color, count = 14, speed = 220) {
     if (this.reduced) count = Math.min(count, 4);
     let spawned = 0;
@@ -54,8 +47,6 @@ export class Juice {
       if (spawned >= count) break;
     }
   }
-
-  // Floating combat text. With freeze=true it holds mid-flight (screenshot staging).
   floater(x, y, text, cls = '', freeze = false) {
     const el = document.createElement('div');
     el.className = `floater ${cls}`;
@@ -77,10 +68,8 @@ export class Juice {
     anim.onfinish = () => el.remove();
     return el;
   }
-
   update(dt) {
     this.time += dt;
-    // Trauma shake: squared falloff, smooth pseudo-noise offsets.
     if (this.trauma > 0) {
       this.trauma = Math.max(0, this.trauma - 1.8 * dt);
       const s = this.trauma * this.trauma;
@@ -89,7 +78,6 @@ export class Juice {
       this.stage.style.transform = `translate(${dx}px, ${dy}px)`;
       if (this.trauma === 0) this.stage.style.transform = '';
     }
-    // Particles.
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     for (const p of this.particles) {
