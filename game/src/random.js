@@ -1,7 +1,6 @@
 // Deterministic seeded randomness: mulberry32 plus the small helpers built on it.
 // Every random choice in a run flows through one of these streams so a seed
 // always reproduces the same chart, shuffles, and rewards.
-
 export function mulberry32(seed) {
   let a = seed >>> 0;
   return function next() {
@@ -12,7 +11,6 @@ export function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-
 export class Rng {
   constructor(seed) {
     this.seed = seed >>> 0;
@@ -23,7 +21,6 @@ export class Rng {
     this.calls += 1;
     return this.next();
   }
-  // Integer in [min, max], both ends included.
   int(min, max) {
     return min + Math.floor(this.float() * (max - min + 1));
   }
@@ -33,7 +30,6 @@ export class Rng {
   pick(list) {
     return list[Math.floor(this.float() * list.length)];
   }
-  // entries: [{ value, weight }] — returns one value, weight-proportional.
   weighted(entries) {
     let total = 0;
     for (const e of entries) total += e.weight;
@@ -44,7 +40,6 @@ export class Rng {
     }
     return entries[entries.length - 1].value;
   }
-  // Fisher-Yates on a copy; the input array is never mutated.
   shuffled(list) {
     const out = list.slice();
     for (let i = out.length - 1; i > 0; i -= 1) {
@@ -55,7 +50,6 @@ export class Rng {
     }
     return out;
   }
-  // A child stream derived from this one, so map/combat/reward rolls stay independent.
   fork(tag) {
     let h = this.seed ^ 0x9e3779b9;
     for (let i = 0; i < tag.length; i += 1) {
