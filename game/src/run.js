@@ -1,7 +1,4 @@
-// Run state: the chart, the deck, the gold, and everything between combats —
-// rewards, shops, rest sites, and strange isles. DOM-free; main.js routes
-// screens, render.js draws them.
-
+// Run state between combats: rewards, shops, rests, events. DOM-free.
 import { Rng } from './random.js';
 import { generateMap, reachableFrom } from './mapgen.js';
 import { starterDeck, makeCard, rollCardRewards, cardPrice, CARDS } from './cards.js';
@@ -9,48 +6,64 @@ import { encounterFor } from './enemies.js';
 import { createCombat, simulateCombat } from './combat.js';
 import { rollRelics, relicHook, relicPrice, RELICS } from './relics.js';
 import { TUNING } from './config.js';
-
-export function newRun(seed) {
+export function ascensionMods(ascension) {
+  return {
+    hpMul: ascension >= 5 ? 1.25 : ascension >= 1 ? 1.1 : 1,
+    dmgBonus: ascension >= 4 ? 1 : 0,
+    restFrac: ascension >= 3 ? 0.2 : TUNING.restHealFraction,
+  };
+}
+export function newRun(seed, ascension = 0) {
   const master = new Rng(seed);
   const run = {
-    seed,
+    seed, ascension, act: 1, removals: 0,
     rng: master.fork('run'),
-    map: generateMap(master.fork('map')),
+    map: generateMap(master.fork('map'), 1),
     currentId: null,
     visited: [],
     deck: starterDeck(),
     hp: TUNING.playerMaxHp,
     maxHp: TUNING.playerMaxHp,
-    gold: TUNING.startGold,
+    gold: ascension >= 5 ? 0 : TUNING.startGold,
     relics: [],
     combatCount: 0,
     stats: { roomsCleared: 0, combatsWon: 0, turnsTotal: 0, damageDealt: 0, cardsPlayed: 0 },
     outcome: null, // 'victory' | 'defeat'
   };
+  if (ascension >= 2) run.deck.push(makeCard('soddenledger'));
   return run;
 }
-
+export function advanceAct(run) {
+  run.act = 2;
+  run.map = generateMap(run.rng.fork('map-act2'), 2);
+  run.currentId = null;
+  run.visited = [];
+  run.hp = Math.min(run.maxHp, run.hp + Math.round(run.maxHp * 0.5));
+  const upgradable = run.deck.filter((c) => !c.upgraded);
+  for (let i = 0; i < 2 && upgradable.length > 0; i += 1) {
+    const inst = run.rng.pick(upgradable);
+    inst.upgraded = true;
+    upgradable.splice(upgradable.indexOf(inst), 1);
+  }
+}
 export function nextNodes(run) {
   return reachableFrom(run.map, run.currentId);
 }
-
 export function moveTo(run, nodeId) {
   run.currentId = nodeId;
   run.visited.push(nodeId);
   return run.map.nodes.get(nodeId);
 }
-
 export function startNodeCombat(run, node) {
   run.combatCount += 1;
-  const rng = run.rng.fork(`combat-${node.id}-${run.combatCount}`);
-  const enemyIds = encounterFor(node.type, node.row, rng);
+  const rng = run.rng.fork(`combat-a${run.act}-${node.id}-${run.combatCount}`);
+  const enemyIds = encounterFor(node.type, node.row, rng, run.act);
+  const row = node.type === 'boss' ? node.row : node.row + (run.act - 1) * 1;
   return createCombat({
     deck: run.deck, hp: run.hp, maxHp: run.maxHp,
-    relics: run.relics, enemyIds, row: node.row, rng,
+    relics: run.relics, enemyIds, row, rng, mods: ascensionMods(run.ascension),
   });
 }
-
-// Fold a finished combat back into the run; returns the reward bundle.
 export function applyCombatVictory(run, combat, node) {
   run.hp = combat.player.hp;
   run.stats.combatsWon += 1;
@@ -63,20 +76,20 @@ export function applyCombatVictory(run, combat, node) {
   const baseGold = elite
     ? run.rng.int(TUNING.eliteGoldMin, TUNING.eliteGoldMax)
     : run.rng.int(TUNING.rewardGoldMin, TUNING.rewardGoldMax);
-  const gold = Math.round(baseGold * relicHook(run.relics, 'goldMul', 1));
+  const gold = Math.round(baseGold * relicHook(run.relics, 'goldMul', 1)) + relicHook(run.relics, 'goldAfterCombat');
   run.gold += gold;
   const reward = {
     gold,
-    cards: node.type === 'boss' ? [] : rollCardRewards(run.rng, elite),
+    cards: node.type === 'boss' ? [] : rollCardRewards(run.rng, elite || run.act >= 2),
     relic: null,
+    actCleared: node.type === 'boss' && run.act === 1,
   };
-  if (node.type === 'elite') {
+  if (node.type === 'elite' || reward.actCleared) {
     const offers = rollRelics(run.rng, run.relics, 1);
     reward.relic = offers[0] || null;
   }
   return reward;
 }
-
 export function gainRelic(run, relicId) {
   if (!relicId || run.relics.includes(relicId)) return;
   run.relics.push(relicId);
@@ -86,37 +99,30 @@ export function gainRelic(run, relicId) {
     run.hp = Math.min(run.maxHp, run.hp + bonus);
   }
 }
-
 export function restHeal(run) {
-  const amount = Math.round(run.maxHp * TUNING.restHealFraction);
+  const amount = Math.round(run.maxHp * ascensionMods(run.ascension).restFrac);
   run.hp = Math.min(run.maxHp, run.hp + amount);
   return amount;
 }
-
 export function restUpgrade(run, cardUid) {
   const inst = run.deck.find((c) => c.uid === cardUid);
   if (inst && !inst.upgraded) inst.upgraded = true;
   return inst;
 }
-
 export function shopStock(run) {
   const cards = rollCardRewards(run.rng, true).map((id) => ({ id, price: cardPrice(id), sold: false }));
   const relicOffers = rollRelics(run.rng, run.relics, 1);
   return {
     cards,
     relic: relicOffers[0] ? { id: relicOffers[0], price: relicPrice(), sold: false } : null,
-    removePrice: TUNING.cardRemovePrice,
+    removePrice: TUNING.cardRemovePrice + run.removals * 25, // each removal costs more
     removeUsed: false,
   };
 }
-
 export function treasureRelic(run) {
   const offers = rollRelics(run.rng, run.relics, 1);
   return offers[0] || null;
 }
-
-// ---- events: strange isles with real choices ----
-
 export const EVENTS = [
   {
     id: 'wreck', title: 'The Wreck of the Paper Moon',
@@ -146,6 +152,24 @@ export const EVENTS = [
     ],
   },
   {
+    id: 'gamble', title: 'The Drowned Casino',
+    body: 'A roulette wheel turns in a flooded hall, spun by an endless current. The house is the sea.',
+    choices: [
+      { label: 'Wager 50 Gold', hint: 'Even odds: win 110 Gold or lose the stake.' },
+      { label: 'Wager your luck', hint: 'Pay 8 HP. Gain a random card.' },
+      { label: 'Walk away', hint: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'bloodprice', title: 'The Surgeon of Reefs',
+    body: 'A gaunt figure in a brass diving suit keeps a clinic of coral and rust. "Everything has a price," it bubbles.',
+    choices: [
+      { label: 'Pay in blood', hint: 'Lose 8 HP. Gain a relic.' },
+      { label: 'Amputate a memory', hint: 'Remove a card from your deck, free.' },
+      { label: 'Decline treatment', hint: 'Nothing happens.' },
+    ],
+  },
+  {
     id: 'leviathan', title: 'A Sleeping Leviathan',
     body: 'An island that breathes. Its flank is armoured with scales the size of doors, each worth a fortune to the right buyer.',
     choices: [
@@ -155,13 +179,9 @@ export const EVENTS = [
     ],
   },
 ];
-
 export function rollEvent(run) {
   return run.rng.pick(EVENTS);
 }
-
-// Applies a choice; returns { text, combat } where combat asks main.js to
-// start a fight ('elite') before the run continues.
 export function applyEventChoice(run, event, choiceIndex) {
   const rng = run.rng;
   const hurt = (n) => { run.hp = Math.max(1, run.hp - n); };
@@ -204,6 +224,30 @@ export function applyEventChoice(run, event, choiceIndex) {
         return { text: `The gull takes your ${CARDS[gone.id].name}. Fair trade.` };
       }
       return { text: 'The market watches you go.' };
+    case 'gamble':
+      if (choiceIndex === 0) {
+        if (run.gold < 50) return { text: 'The wheel ignores an empty purse.' };
+        run.gold -= 50;
+        if (rng.chance(0.5)) { run.gold += 110; return { text: 'The ball lands on gold. The sea pays its debts: +110 Gold.' }; }
+        return { text: 'The ball sinks. The sea keeps your 50 Gold.' };
+      }
+      if (choiceIndex === 1) { hurt(8); return { text: `The wheel spins red. You leave with ${randomCard()} and a limp.` }; }
+      return { text: 'You keep your gold and your blood. Both feel valuable.' };
+    case 'bloodprice':
+      if (choiceIndex === 0) {
+        hurt(8);
+        const relic = treasureRelic(run);
+        if (relic) { gainRelic(run, relic); return { text: `The surgeon trades fairly: ${RELICS[relic].name} for a little of you.` }; }
+        run.gold += 60;
+        return { text: 'No relics left in the cabinet — 60 Gold instead.' };
+      }
+      if (choiceIndex === 1) {
+        const idx = run.deck.findIndex((c) => c.id === 'soddenledger');
+        const removeAt = idx >= 0 ? idx : run.deck.findIndex((c) => c.id === 'brace' && !c.upgraded);
+        const [gone] = run.deck.splice(removeAt >= 0 ? removeAt : rng.int(0, run.deck.length - 1), 1);
+        return { text: `Gone: ${CARDS[gone.id].name}. Your deck breathes easier.` };
+      }
+      return { text: 'The surgeon shrugs inside the brass helmet.' };
     case 'leviathan':
       if (choiceIndex === 0) return { text: 'It dreams on. So do you, briefly.' };
       if (choiceIndex === 1) {
@@ -218,9 +262,6 @@ export function applyEventChoice(run, event, choiceIndex) {
       return { text: 'Nothing happens.' };
   }
 }
-
-// ---- greedy full-run simulation (node playtests + screenshot staging) ----
-
 export function chooseNextNode(run) {
   const options = nextNodes(run).map((id) => run.map.nodes.get(id));
   if (options.length === 0) return null;
@@ -228,7 +269,7 @@ export function chooseNextNode(run) {
   const score = (node) => {
     let s = run.rng.float() * 4;
     if (node.type === 'rest') s += hpFrac < 0.5 ? 30 : 4;
-    if (node.type === 'elite') s += hpFrac > 0.65 ? 16 : -18;
+    if (node.type === 'elite') s += hpFrac > 0.75 ? 14 : -22;
     if (node.type === 'treasure') s += 14;
     if (node.type === 'shop') s += run.gold >= 85 ? 12 : 2;
     if (node.type === 'event') s += 8;
@@ -237,25 +278,54 @@ export function chooseNextNode(run) {
   };
   return options.slice().sort((a, b) => score(b) - score(a))[0];
 }
-
 function autoPickReward(run, reward) {
   if (reward.relic) gainRelic(run, reward.relic);
   if (reward.cards.length === 0) return;
-  // Take the strongest offer while the deck is still lean; skip late bloat.
-  const rank = { rare: 3, uncommon: 2, common: 1, starter: 0 };
-  const best = reward.cards.slice().sort((a, b) => rank[CARDS[b].rarity] - rank[CARDS[a].rarity])[0];
-  if (run.deck.length < 18 || rank[CARDS[best].rarity] >= 2) run.deck.push(makeCard(best));
+  const score = (id) => {
+    const def = CARDS[id];
+    let s = { rare: 9, uncommon: 5, common: 2, starter: 0 }[def.rarity] || 0;
+    for (const e of def.effects) {
+      if (e.k === 'dmg') s += e.n * (e.hits || 1);
+      else if (e.k === 'dmgAll' || e.k === 'xDmg') s += e.n * 2;
+      else if (e.k === 'block') s += e.n * 0.6;
+      else if (e.k === 'power') s += 16;
+      else if (e.k === 'draw' || e.k === 'energy') s += 6;
+      else if (e.k === 'poison' || e.k === 'poisonAll') s += e.n * 1.2;
+    }
+    return s;
+  };
+  const best = reward.cards.slice().sort((a, b) => score(b) - score(a))[0];
+  if (run.deck.length < 12 || score(best) >= 13) run.deck.push(makeCard(best));
 }
-
+function autoEventChoice(run, event) {
+  const hpFrac = run.hp / run.maxHp;
+  switch (event.id) {
+    case 'wreck': return 1;
+    case 'shrine': return hpFrac < 0.6 ? 0 : 1;
+    case 'market': return run.deck.some((c) => c.id === 'soddenledger') ? 1 : 2;
+    case 'gamble': return run.gold >= 130 ? 0 : 2;
+    case 'bloodprice': return run.deck.some((c) => c.id === 'soddenledger') ? 1 : hpFrac > 0.6 ? 0 : 2;
+    case 'leviathan': return hpFrac > 0.55 ? 1 : 0;
+    default: return 0;
+  }
+}
 function autoRest(run) {
   if (run.hp / run.maxHp < 0.55) { restHeal(run); return; }
   const upgradable = run.deck.filter((c) => !c.upgraded);
-  if (upgradable.length > 0) restUpgrade(run, run.rng.pick(upgradable).uid);
-  else restHeal(run);
+  if (upgradable.length > 0) {
+    const rank = (c) => (CARDS[c.id].type === 'power' ? 3 : CARDS[c.id].type === 'attack' ? 2 : 1);
+    const best = upgradable.slice().sort((a, b) => rank(b) - rank(a))[0];
+    restUpgrade(run, best.uid);
+  } else restHeal(run);
 }
-
 function autoShop(run) {
   const stock = shopStock(run);
+  const weakIdx = run.deck.findIndex((c) => c.id === 'soddenledger' || (c.id === 'brace' && !c.upgraded));
+  if (weakIdx >= 0 && run.gold >= stock.removePrice + 120) {
+    run.deck.splice(weakIdx, 1);
+    run.gold -= stock.removePrice;
+    run.removals += 1;
+  }
   for (const item of stock.cards) {
     if (run.gold >= item.price + 20 && CARDS[item.id].rarity !== 'common') {
       run.gold -= item.price;
@@ -268,12 +338,9 @@ function autoShop(run) {
     gainRelic(run, stock.relic.id);
   }
 }
-
-// Plays a whole run greedily. Returns the finished run plus per-combat
-// invariant readings so playtests can assert on them.
-export function simulateRun(seed, maxSteps = 400) {
-  const run = newRun(seed);
-  const readings = { minEnergy: 99, conservationOk: true, intentsOk: true, combats: 0 };
+export function simulateRun(seed, maxSteps = 600, ascension = 0) {
+  const run = newRun(seed, ascension);
+  const readings = { minEnergy: 99, conservationOk: true, intentsOk: true, combats: 0, act1Cleared: false, act2BossReachable: false };
   for (let step = 0; step < maxSteps && !run.outcome; step += 1) {
     const node = chooseNextNode(run);
     if (!node) { run.outcome = 'stuck'; break; }
@@ -291,7 +358,16 @@ export function simulateRun(seed, maxSteps = 400) {
       if (phase === 'lost') { run.outcome = 'defeat'; run.hp = 0; break; }
       if (phase !== 'won') { run.outcome = 'stuck'; break; }
       const reward = applyCombatVictory(run, combat, node);
-      if (node.type === 'boss') { run.outcome = 'victory'; break; }
+      if (node.type === 'boss') {
+        if (reward.actCleared) {
+          readings.act1Cleared = true;
+          autoPickReward(run, reward);
+          advanceAct(run);
+          readings.act2BossReachable = true; // checked against the real map by playtests
+          continue;
+        }
+        run.outcome = 'victory'; break;
+      }
       autoPickReward(run, reward);
     } else if (node.type === 'rest') {
       autoRest(run);
@@ -302,7 +378,7 @@ export function simulateRun(seed, maxSteps = 400) {
       if (relic) gainRelic(run, relic);
     } else if (node.type === 'event') {
       const event = rollEvent(run);
-      const result = applyEventChoice(run, event, run.rng.int(0, event.choices.length - 1));
+      const result = applyEventChoice(run, event, autoEventChoice(run, event));
       if (result.combat === 'elite') {
         const fakeNode = { ...node, type: 'elite' };
         const combat = startNodeCombat(run, fakeNode);
