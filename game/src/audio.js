@@ -1,10 +1,8 @@
 // Procedural WebAudio: every sound is synthesized, no audio files.
 // The context starts on the first user gesture, per browser policy.
-
 let ctx = null;
 let master = null;
 let noiseBuffer = null;
-
 export function initAudio() {
   if (ctx) return;
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -18,7 +16,6 @@ export function initAudio() {
   const data = noiseBuffer.getChannelData(0);
   for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
 }
-
 function tone({ type = 'sine', from = 440, to = null, dur = 0.15, gain = 0.5, delay = 0 }) {
   if (!ctx) return;
   const t0 = ctx.currentTime + delay;
@@ -33,7 +30,6 @@ function tone({ type = 'sine', from = 440, to = null, dur = 0.15, gain = 0.5, de
   osc.start(t0);
   osc.stop(t0 + dur + 0.02);
 }
-
 function noise({ dur = 0.15, gain = 0.4, freq = 1200, q = 1, delay = 0, type = 'bandpass' }) {
   if (!ctx) return;
   const t0 = ctx.currentTime + delay;
@@ -51,7 +47,6 @@ function noise({ dur = 0.15, gain = 0.4, freq = 1200, q = 1, delay = 0, type = '
   src.start(t0);
   src.stop(t0 + dur + 0.02);
 }
-
 export const sfx = {
   select() { tone({ from: 660, dur: 0.06, gain: 0.25 }); },
   playCard() { noise({ dur: 0.18, gain: 0.5, freq: 1800, q: 0.8 }); },
