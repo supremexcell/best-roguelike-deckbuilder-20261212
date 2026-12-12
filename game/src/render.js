@@ -1,14 +1,12 @@
-// Rendering: builds the DOM for every screen from game state. All art is
-// inline SVG drawn here — bold silhouettes for the horrors, small stroke
-// icons for the cards. No images, no fonts, no network.
+// Rendering: DOM for every screen; all art is inline SVG drawn here.
 
 import { cardDef, cardName, CARDS } from './cards.js';
-import { intentLabel, intentIcon } from './enemies.js';
+import { intentLabel, intentIcon, bossPhase } from './enemies.js';
 import { NODE_TYPES, reachableFrom } from './mapgen.js';
 import { RELICS } from './relics.js';
 import { TUNING } from './config.js';
 
-// ---------- portraits ----------
+// portraits
 
 function portraitSvg(art, hue) {
   const dark = '#0a1626';
@@ -25,11 +23,14 @@ function portraitSvg(art, hue) {
     mother: `<ellipse cx="80" cy="78" rx="44" ry="38" fill="${hue}"/><path d="M44 106 Q30 130 18 126 M62 112 Q56 138 44 140 M98 112 Q104 138 116 140 M116 106 Q130 130 142 126" stroke="${hue}" stroke-width="10" fill="none" stroke-linecap="round"/><circle cx="64" cy="70" r="6" fill="${dark}"/><circle cx="96" cy="70" r="6" fill="${dark}"/><path d="M64 92 Q80 102 96 92" stroke="${dark}" stroke-width="4" fill="none"/><circle cx="80" cy="52" r="7" fill="#ffd93d"/>`,
     bell: `<path d="M80 14 L80 30 M58 30 Q80 20 102 30 L108 96 Q112 116 128 122 L32 122 Q48 116 52 96 Z" fill="${hue}"/><rect x="28" y="122" width="104" height="10" rx="4" fill="#9a7b24"/><circle cx="80" cy="140" r="9" fill="#9a7b24"/><path d="M66 44 L76 66 L68 84 M96 50 L88 72" stroke="${dark}" stroke-width="3" fill="none" opacity="0.55"/><circle cx="80" cy="78" r="11" fill="${dark}"/><circle cx="80" cy="78" r="5" fill="#ff4757"/>`,
     minnow: `<path d="M20 80 Q60 44 108 80 Q60 116 20 80 Z" fill="${hue}"/><path d="M108 80 L140 56 L140 104 Z" fill="${hue}"/><circle cx="44" cy="74" r="5" fill="${dark}"/><path d="M30 90 L42 84 L48 92" stroke="#fff" stroke-width="3" fill="none"/>`,
+    jelly: `<path d="M36 78 Q36 30 80 28 Q124 30 124 78 Q108 66 96 78 Q84 90 72 78 Q58 66 44 78 Q40 84 36 78 Z" fill="${hue}" opacity="0.85"/><path d="M52 84 Q48 112 54 134 M80 88 Q80 116 76 140 M108 84 Q112 112 106 134" stroke="${hue}" stroke-width="7" fill="none" stroke-linecap="round"/><circle cx="66" cy="56" r="5" fill="${dark}"/><circle cx="94" cy="56" r="5" fill="${dark}"/><circle cx="80" cy="44" r="6" fill="#fff" opacity="0.6"/>`,
+    knight: `<path d="M52 142 L56 84 L104 84 L108 142 Z" fill="#5a4632"/><path d="M58 84 L58 44 Q80 26 102 44 L102 84 Z" fill="${hue}"/><path d="M58 62 L102 62" stroke="${dark}" stroke-width="6"/><circle cx="70" cy="52" r="4" fill="${dark}"/><circle cx="90" cy="52" r="4" fill="${dark}"/><path d="M80 26 L80 12 M68 16 Q80 6 92 16" stroke="${hue}" stroke-width="6" fill="none"/><path d="M118 60 L128 118 M112 74 L134 74" stroke="#c9d6df" stroke-width="7" stroke-linecap="round"/><circle cx="80" cy="106" r="9" fill="#8a6d3b"/>`,
+    choir: `<path d="M30 108 Q30 62 52 54 Q74 62 74 108 Z M86 108 Q86 62 108 54 Q130 62 130 108 Z M58 92 Q58 40 80 32 Q102 40 102 92 Z" fill="${hue}"/><rect x="24" y="108" width="112" height="9" rx="4" fill="#5a4a8a"/><circle cx="52" cy="84" r="5" fill="${dark}"/><circle cx="108" cy="84" r="5" fill="${dark}"/><circle cx="80" cy="64" r="7" fill="${dark}"/><circle cx="80" cy="64" r="3" fill="#ff4757"/><path d="M40 126 Q52 118 64 126 M96 126 Q108 118 120 126" stroke="#fff" stroke-width="3" fill="none" opacity="0.7"/>`,
   };
   return `<svg viewBox="0 0 160 160" class="portrait" aria-hidden="true">${body[art] || body.minnow}</svg>`;
 }
 
-// ---------- card motifs ----------
+// card motifs
 
 const MOTIFS = {
   harpoon: '<path d="M14 44 L42 12 M42 12 L34 14 M42 12 L40 20 M14 44 L20 38" stroke-width="4"/>',
@@ -65,9 +66,9 @@ function motifSvg(motif) {
   return `<svg viewBox="0 0 56 56" class="motif" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MOTIFS[motif] || MOTIFS.wave}</svg>`;
 }
 
-// ---------- shared pieces ----------
+// shared pieces
 
-const KEYWORDS = ['Vulnerable', 'Weak', 'Poison', 'Block', 'Strength', 'Exhaust', 'Energy', 'POWER', 'ALL'];
+const KEYWORDS = ['Vulnerable', 'Weak', 'Poison', 'Block', 'Strength', 'Exhaust', 'Energy', 'POWER', 'ALL', 'Retain', 'Ethereal', 'Unplayable'];
 function highlight(text) {
   let out = text;
   for (const kw of KEYWORDS) out = out.split(kw).join(`<b>${kw}</b>`);
@@ -80,11 +81,13 @@ export function cardHtml(inst, opts = {}) {
     'card', `type-${def.type}`, `rarity-${def.rarity}`,
     opts.playable === false ? 'unplayable' : '',
     opts.selected ? 'selected' : '',
+    opts.focused ? 'kb-focus' : '',
     opts.mini ? 'mini' : '',
     opts.extraClass || '',
   ].join(' ');
   const data = opts.data || '';
-  return `<div class="${cls}" ${data} role="button" aria-label="${cardName(inst)}">
+  const label = `${cardName(inst)}, cost ${def.cost}, ${def.type}. ${def.text}`;
+  return `<div class="${cls}" ${data} role="button" tabindex="${data ? 0 : -1}" aria-label="${label}" aria-pressed="${opts.selected ? 'true' : 'false'}">
     <div class="card-cost">${def.cost}</div>
     <div class="card-name">${cardName(inst)}</div>
     <div class="card-art">${motifSvg(def.motif)}</div>
@@ -119,31 +122,43 @@ export function topBarHtml(run, opts = {}) {
     <div class="logo">TIDEBOUND</div>
     <div class="top-hp">${hpBar(run.hp, run.maxHp, 'top')}</div>
     <div class="top-stat gold-stat" title="Gold">◉ ${run.gold}</div>
-    <button class="top-stat deck-btn" id="deck-btn" title="View deck (M)">DECK ${run.deck.length}</button>
-    <div class="top-stat" title="Chart progress">ISLE ${rowNow} / ${TUNING.mapRows + 1}</div>
+    <button class="top-stat deck-btn" id="deck-btn" title="View deck (M)" aria-label="View deck, ${run.deck.length} cards">DECK ${run.deck.length}</button>
+    <div class="top-stat" title="Chart progress">ACT ${run.act || 1} · ISLE ${rowNow} / ${TUNING.mapRows + 1}${run.ascension ? ` · A${run.ascension}` : ''}</div>
     <div class="top-relics">${relics || '<span class="relic-none">no relics yet</span>'}</div>
     <div class="top-seed">seed ${run.seed}</div>
   </div>`;
 }
 
-// ---------- screens ----------
+// screens
 
-export function titleHtml(seed) {
+export function titleHtml(state) {
+  const { seed, ascension, settings, history } = state;
+  const ascBtns = [0, 1, 2, 3, 4, 5].map((a) =>
+    `<button class="asc-btn ${a === ascension ? 'asc-on' : ''}" data-asc="${a}" aria-pressed="${a === ascension}" aria-label="Ascension ${a}">${a === 0 ? 'A0' : `A${a}`}</button>`).join('');
+  const hist = history.length
+    ? history.map((h) => `<span class="hist-entry">${h.result === 'victory' ? '★' : '✝'} seed ${h.seed} · Act ${h.act} · A${h.asc}</span>`).join('')
+    : '<span class="hist-entry">No voyages logged yet.</span>';
   return `<div class="title-screen">
     <div class="moon"></div>
     <h1 class="game-title">TIDEBOUND</h1>
-    <p class="game-sub">A roguelike deckbuilder of haunted isles.<br>
-    Cross the chart, build your deck, silence the Drowned Bell.</p>
+    <p class="game-sub">Two acts. 42 cards. Keyboard-aimed combat.<br>
+    Silence the Drowned Bell, then face the Sunken Choir.</p>
     <div class="title-actions">
       <button class="big-btn primary" id="start-btn">SET SAIL</button>
+      <button class="big-btn" id="daily-btn">Daily seed</button>
       <button class="big-btn" id="seed-btn">Seed ${seed}</button>
+      <span class="seed-custom"><input id="seed-input" type="number" min="0" placeholder="custom seed" aria-label="Custom seed"><button class="big-btn small" id="seed-use-btn">Use</button></span>
+    </div>
+    <div class="title-row"><span class="title-row-label">ASCENSION</span>${ascBtns}<span class="asc-desc">${['A0: the chart as charted', 'A1: foes +10% HP', 'A2: + curse card', 'A3: rest heals less', 'A4: foes +1 damage', 'A5: tougher foes, no gold'][ascension]}</span></div>
+    <div class="title-row">
+      <button class="asc-btn ${settings.reduced ? 'asc-on' : ''}" id="motion-toggle" aria-pressed="${settings.reduced}">Reduced motion ${settings.reduced ? 'ON' : 'OFF'}</button>
+      <button class="asc-btn ${settings.bigText ? 'asc-on' : ''}" id="text-toggle" aria-pressed="${settings.bigText}">Larger text ${settings.bigText ? 'ON' : 'OFF'}</button>
     </div>
     <div class="howto">
-      <div><b>Click</b> a card to play it. Attack cards then ask for a target.</div>
-      <div><b>1–9</b> play hand cards · <b>E</b> ends the turn · <b>M</b> opens your deck.</div>
-      <div>Read the <b>intent</b> above every horror before it strikes. Block, weaken, poison, combine.</div>
-      <div>Rest sites heal <i>or</i> upgrade a card. Elites and treasure hold relics. The Bell waits at the top.</div>
+      <div><b>Keyboard:</b> Up/Down or 1–9 select a card · Left/Right or Tab aim the reticle · Enter/Space play · Esc cancel · E end turn · M deck. Mouse works too.</div>
+      <div>Read the <b>intent</b> above every horror. Block, weaken, poison, retain, spend X — then descend to Act 2.</div>
     </div>
+    <div class="history-row"><span class="title-row-label">VOYAGES</span>${hist}</div>
   </div>`;
 }
 
@@ -171,17 +186,18 @@ export function mapHtml(run) {
       reachable.has(n.id) ? 'reachable' : '',
     ].join(' ');
     const showLabel = n.type === 'boss' || n.id === run.currentId || reachable.has(n.id);
-    nodes += `<div class="${cls}" data-node="${n.id}" style="left:${p.x}px;top:${p.y}px" title="${t.label}">
+    const labelText = n.type === 'boss' ? run.map.bossName : `${n.name} · ${t.label}`;
+    nodes += `<div class="${cls}" data-node="${n.id}" style="left:${p.x}px;top:${p.y}px" title="${labelText}" role="button" tabindex="${reachable.has(n.id) ? 0 : -1}" aria-label="${labelText}${reachable.has(n.id) ? ', reachable' : ''}">
       <span class="node-icon">${t.icon}</span>
-      ${showLabel ? `<span class="node-label">${n.type === 'boss' ? 'DROWNED BELL' : t.label}</span>` : ''}
+      ${showLabel ? `<span class="node-label">${labelText}</span>` : ''}
     </div>`;
   }
   const legend = Object.entries(NODE_TYPES).map(([k, v]) =>
-    `<span class="legend-item node-${k}"><span class="legend-icon">${v.icon}</span> ${v.label}</span>`).join('');
+    `<span class="legend-item node-${k}"><span class="legend-icon">${v.icon}</span> ${k === 'boss' ? run.map.bossName : v.label}</span>`).join('');
   return `${topBarHtml(run)}
   <div class="map-screen">
-    <h2 class="screen-title">Chart of Haunted Isles</h2>
-    <p class="screen-hint">${run.currentId === null ? 'Choose your first isle.' : 'Choose the next isle. The Bell waits at the top.'}</p>
+    <h2 class="screen-title">${run.map.chartName} — Act ${run.act}</h2>
+    <p class="screen-hint">${run.currentId === null ? 'Choose your first isle.' : `Choose the next isle. ${run.map.bossName} waits at the top.`}</p>
     <svg class="map-lines" viewBox="0 0 1280 720">${lines}</svg>
     ${nodes}
     <div class="map-legend">${legend}</div>
@@ -198,15 +214,16 @@ function intentHtml(enemy) {
   </div>`;
 }
 
-function enemyHtml(enemy, ui) {
+function enemyHtml(enemy, ui, aimed = false) {
   if (!enemy.alive) {
     return `<div class="enemy-unit dead" data-uid="${enemy.uid}"><div class="enemy-grave">✝</div><div class="enemy-name">${enemy.name}</div></div>`;
   }
   const targetable = ui.targeting ? 'targetable' : '';
-  return `<div class="enemy-unit ${targetable} ${enemy.boss ? 'boss-unit' : ''}" data-uid="${enemy.uid}">
+  const label = `${enemy.name}, ${enemy.hp} of ${enemy.maxHp} HP, intent ${enemy.intent ? intentLabel(enemy.intent, enemy.str) : 'none'}${aimed ? ', aimed' : ''}`;
+  return `<div class="enemy-unit ${targetable} ${aimed ? 'aimed' : ''} ${enemy.boss ? 'boss-unit' : ''}" data-uid="${enemy.uid}" role="button" tabindex="0" aria-label="${label}">
     ${intentHtml(enemy)}
-    <div class="enemy-portrait" style="--hue:${enemy.hue}">${portraitSvg(enemy.art, enemy.hue)}</div>
-    <div class="enemy-name">${enemy.name}${enemy.elite ? ' <span class="elite-tag">ELITE</span>' : ''}</div>
+    <div class="enemy-portrait" style="--hue:${enemy.hue}">${portraitSvg(enemy.art, enemy.hue)}${aimed ? '<div class="reticle" aria-hidden="true">⌖</div>' : ''}</div>
+    <div class="enemy-name">${enemy.name}${enemy.elite ? ' <span class="elite-tag">ELITE</span>' : ''}${aimed ? ' <span class="aim-tag">AIMED</span>' : ''}</div>
     ${hpBar(enemy.hp, enemy.maxHp)}
     ${statusChips(enemy)}
   </div>`;
@@ -214,7 +231,9 @@ function enemyHtml(enemy, ui) {
 
 export function combatHtml(run, combat, ui) {
   const p = combat.player;
-  const foes = combat.enemies.map((e) => enemyHtml(e, ui)).join('');
+  const living = combat.enemies.filter((e) => e.alive);
+  const aimedUid = ui.targeting && living.length ? living[Math.min(ui.targetIndex || 0, living.length - 1)].uid : null;
+  const foes = combat.enemies.map((e) => enemyHtml(e, ui, e.uid === aimedUid)).join('');
   const orbs = [];
   const orbMax = Math.max(combat.maxEnergy, combat.energy);
   for (let i = 0; i < orbMax; i += 1) {
@@ -227,14 +246,18 @@ export function combatHtml(run, combat, ui) {
     const rot = (i - mid) * 4;
     const lift = Math.abs(i - mid) * 5;
     return `<div class="hand-slot" style="transform: rotate(${rot}deg) translateY(${lift}px); z-index:${10 + i}">
-      ${cardHtml(inst, { playable, selected: ui.selectedIndex === i, data: `data-hand="${i}"` })}
+      ${cardHtml(inst, { playable, selected: ui.selectedIndex === i, focused: ui.focusIndex === i, data: `data-hand="${i}"` })}
     </div>`;
   }).join('');
+  const powerNames = { stormheart: '♥ Stormheart', tidepool: '◍ Tidepool', brineheart: '❖ Brineheart', tidecaller: '≋ Tidecaller', ironlung: '✚ Iron Lung' };
   const powers = combat.powers.map((pw) =>
-    `<span class="power-chip">${pw.power === 'stormheart' ? '♥ Stormheart' : pw.power === 'tidepool' ? '◍ Tidepool' : '❖ Brineheart'} ${pw.n}</span>`).join('');
+    `<span class="power-chip">${powerNames[pw.power] || pw.power} ${pw.n}</span>`).join('');
   const node = run.map.nodes.get(run.currentId);
-  const where = node ? (node.type === 'boss' ? 'THE DROWNED BELL' : `Isle ${node.row + 1} — ${NODE_TYPES[node.type].label}`) : '';
-  // The top bar tracks live combat HP, not the run's between-isles value.
+  const boss = combat.enemies.find((e) => e.boss && e.alive);
+  const where = node ? (node.type === 'boss'
+    ? `${run.map.bossName}${boss ? ` — ${bossPhase(boss)}` : ''}`
+    : `Act ${run.act} · ${node.name} — ${NODE_TYPES[node.type].label}`) : '';
+  // Top bar tracks live combat HP.
   return `${topBarHtml({ ...run, hp: p.hp, maxHp: p.maxHp })}
   <div class="combat-screen">
     <div class="combat-where">${where} · Turn ${combat.turn}</div>
@@ -256,8 +279,8 @@ export function combatHtml(run, combat, ui) {
       <div class="energy-label">${combat.energy} / ${combat.maxEnergy} ENERGY</div>
     </div>
     <div class="hand-zone">${handCards}</div>
-    <button class="end-turn-btn" id="end-turn-btn" ${combat.phase !== 'player' || ui.animating ? 'disabled' : ''}>END TURN ▸</button>
-    ${ui.targeting ? '<div class="target-hint">Choose a target</div>' : ''}
+    <button class="end-turn-btn" id="end-turn-btn" aria-label="End turn" ${combat.phase !== 'player' || ui.animating ? 'disabled' : ''}>END TURN ▸</button>
+    ${ui.targeting ? `<div class="target-hint">⌖ Aiming at ${living[Math.min(ui.targetIndex || 0, living.length - 1)].name} — ←/→ aim · Enter play · Esc cancel</div>` : ''}
     <div class="turn-banner" id="turn-banner"></div>
   </div>`;
 }
@@ -272,11 +295,11 @@ export function rewardHtml(run, reward) {
     </div>` : '';
   return `${topBarHtml(run)}
   <div class="panel-screen">
-    <h2 class="screen-title">Victory on the isle!</h2>
-    <p class="screen-hint gold-hint">+${reward.gold} Gold plundered. Choose a card for your deck, or sail on.</p>
+    <h2 class="screen-title">${reward.actCleared ? 'ACT 1 CLEARED — THE BELL FALLS SILENT' : 'Victory on the isle!'}</h2>
+    <p class="screen-hint gold-hint">+${reward.gold} Gold plundered.${reward.actCleared ? ' The Sunken Deep opens below. Claim your relic, then descend.' : ' Choose a card for your deck, or sail on.'}</p>
     ${relicPanel}
     <div class="reward-row">${cards}</div>
-    <button class="big-btn" id="skip-reward-btn">Skip — sail on</button>
+    <button class="big-btn" id="skip-reward-btn">${reward.actCleared ? 'Descend to Act 2' : 'Skip — sail on'}</button>
     <div class="deck-strip-label">YOUR DECK — ${run.deck.length} CARDS</div>
     <div class="deck-strip">${run.deck.map((inst) => `<div class="strip-card">${cardHtml(inst, { mini: true })}</div>`).join('')}</div>
   </div>`;
@@ -313,7 +336,7 @@ export function shopHtml(run, stock, removing) {
     return `${topBarHtml(run)}
     <div class="panel-screen">
       <h2 class="screen-title">Remove a card — ${stock.removePrice} Gold</h2>
-      <p class="screen-hint">A leaner deck draws its best cards more often. Choose one to leave behind.</p>
+      <p class="screen-hint">A leaner deck draws its best cards more often. Each removal raises the price by 25 Gold (this run: ${run.removals} so far).</p>
       <div class="card-grid">${cards}</div>
       <button class="big-btn" id="shop-back-btn">Back</button>
     </div>`;
@@ -333,7 +356,7 @@ export function shopHtml(run, stock, removing) {
     <p class="screen-hint">You carry <b class="gold-hint">◉ ${run.gold} Gold</b>. Spend it before the Bell does.</p>
     <div class="shop-row">${items}${relicItem}</div>
     <div class="choice-row">
-      <button class="big-btn" id="shop-remove-btn" ${stock.removeUsed || run.gold < stock.removePrice ? 'disabled' : ''}>Remove a card — ◉ ${stock.removePrice}</button>
+      <button class="big-btn" id="shop-remove-btn" ${run.gold < stock.removePrice ? 'disabled' : ''}>Remove a card — ◉ ${stock.removePrice}${run.removals ? ` (removal #${run.removals + 1})` : ''}</button>
       <button class="big-btn primary" id="shop-leave-btn">Sail on</button>
     </div>
   </div>`;
@@ -385,11 +408,12 @@ export function summaryHtml(run, elapsedSec) {
     : '<span class="deck-entry">none</span>';
   return `${topBarHtml(run)}
   <div class="panel-screen summary">
-    <h2 class="screen-title ${won ? 'victory-title' : 'defeat-title'}">${won ? 'THE BELL FALLS SILENT' : 'THE TIDE TAKES ANOTHER'}</h2>
+    <h2 class="screen-title ${won ? 'victory-title' : 'defeat-title'}">${won ? 'THE CHOIR FALLS SILENT' : 'THE TIDE TAKES ANOTHER'}</h2>
     <p class="screen-hint">${won
-      ? 'Dawn breaks over a quiet sea. The chart is yours, storm-sailor.'
-      : `Your run ended at isle ${run.stats.roomsCleared}. The sea keeps what it catches.`}</p>
+      ? 'Dawn breaks over a quiet sea. Both charts are yours, storm-sailor.'
+      : `Your run ended in Act ${run.act} at isle ${run.stats.roomsCleared}. The sea keeps what it catches.`}</p>
     <div class="stats-grid">
+      <div><b>Act ${run.act}</b><span>act reached · A${run.ascension}</span></div>
       <div><b>${run.stats.roomsCleared}</b><span>isles cleared</span></div>
       <div><b>${run.stats.combatsWon}</b><span>combats won</span></div>
       <div><b>${run.stats.turnsTotal}</b><span>turns taken</span></div>
