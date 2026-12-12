@@ -22,16 +22,16 @@ export const PALETTE = {
 };
 
 export const TUNING = {
-  playerMaxHp: 78,
+  playerMaxHp: 84,
   baseEnergy: 3,
   handSize: 5,
   startGold: 40,
   mapRows: 12, // rows 0..11, boss sits above row 11
   mapCols: 5,
-  rewardGoldMin: 12,
-  rewardGoldMax: 26,
+  rewardGoldMin: 14,
+  rewardGoldMax: 30,
   eliteGoldMin: 28,
   eliteGoldMax: 44,
   cardRemovePrice: 75,
-  restHealFraction: 0.3,
+  restHealFraction: 0.35,
 };
