@@ -1,0 +1,422 @@
+// Rendering: builds the DOM for every screen from game state. All art is
+// inline SVG drawn here — bold silhouettes for the horrors, small stroke
+// icons for the cards. No images, no fonts, no network.
+
+import { cardDef, cardName, CARDS } from './cards.js';
+import { intentLabel, intentIcon } from './enemies.js';
+import { NODE_TYPES, reachableFrom } from './mapgen.js';
+import { RELICS } from './relics.js';
+import { TUNING } from './config.js';
+
+// ---------- portraits ----------
+
+function portraitSvg(art, hue) {
+  const dark = '#0a1626';
+  const body = {
+    sailor: `<path d="M80 14 L124 60 L112 142 L48 142 L36 60 Z" fill="${hue}"/><path d="M48 142 L112 142 L104 118 L56 118 Z" fill="${dark}" opacity="0.35"/><circle cx="80" cy="50" r="18" fill="#f2d492"/><path d="M48 42 Q80 16 112 42 L102 26 Q80 10 58 26 Z" fill="${dark}"/><path d="M62 70 L98 70 L92 84 L68 84 Z" fill="#ff6b5e"/><circle cx="122" cy="98" r="17" fill="#ffc53d" opacity="0.3"/><rect x="114" y="86" width="17" height="24" rx="3" fill="#ffc53d"/><circle cx="122" cy="98" r="5" fill="#fff3c4"/><path d="M112 92 L100 84" stroke="${hue}" stroke-width="9" stroke-linecap="round"/>`,
+    gull: `<ellipse cx="80" cy="92" rx="42" ry="34" fill="${hue}"/><path d="M40 84 Q10 58 6 34 Q34 40 52 66 Z" fill="${hue}"/><path d="M120 84 Q150 58 154 34 Q126 40 108 66 Z" fill="${hue}"/><circle cx="80" cy="52" r="20" fill="${hue}"/><path d="M80 62 L66 86 L94 86 Z" fill="#ff9f43"/><circle cx="72" cy="48" r="4" fill="${dark}"/><circle cx="88" cy="48" r="4" fill="${dark}"/>`,
+    brute: `<path d="M30 140 L36 70 Q80 30 124 70 L130 140 Z" fill="${hue}"/><circle cx="58" cy="66" r="10" fill="#8a6d3b"/><circle cx="100" cy="58" r="8" fill="#8a6d3b"/><circle cx="82" cy="84" r="7" fill="#8a6d3b"/><circle cx="66" cy="102" r="5" fill="${dark}"/><circle cx="94" cy="102" r="5" fill="${dark}"/><path d="M62 122 Q80 112 98 122" stroke="${dark}" stroke-width="5" fill="none"/><path d="M28 96 L8 118 M132 96 L152 118" stroke="${hue}" stroke-width="12" stroke-linecap="round"/>`,
+    siren: `<path d="M80 24 Q116 44 110 92 Q128 120 104 142 Q92 118 80 128 Q68 118 56 142 Q32 120 50 92 Q44 44 80 24 Z" fill="${hue}"/><circle cx="80" cy="56" r="16" fill="#eaf7ff"/><path d="M62 40 Q80 26 98 40 Q90 30 80 32 Q70 30 62 40" fill="${dark}"/><circle cx="74" cy="54" r="3" fill="${dark}"/><circle cx="86" cy="54" r="3" fill="${dark}"/><path d="M72 68 Q80 74 88 68" stroke="${dark}" stroke-width="3" fill="none"/>`,
+    eel: `<path d="M30 130 Q30 70 80 66 Q130 62 126 34" stroke="${hue}" stroke-width="26" fill="none" stroke-linecap="round"/><circle cx="126" cy="32" r="17" fill="${hue}"/><circle cx="121" cy="28" r="4" fill="${dark}"/><path d="M116 42 L124 50 L132 42" stroke="#fff" stroke-width="3" fill="none"/><path d="M44 96 L30 84 M58 76 L46 62" stroke="${hue}" stroke-width="7" stroke-linecap="round"/>`,
+    wraith: `<path d="M80 16 Q122 30 118 84 L126 140 L104 124 L88 142 L72 124 L56 142 L40 124 L34 140 L42 84 Q38 30 80 16 Z" fill="${hue}" opacity="0.92"/><ellipse cx="66" cy="66" rx="7" ry="11" fill="${dark}"/><ellipse cx="94" cy="66" rx="7" ry="11" fill="${dark}"/><ellipse cx="80" cy="92" rx="8" ry="13" fill="${dark}"/>`,
+    crab: `<ellipse cx="80" cy="98" rx="46" ry="30" fill="${hue}"/><circle cx="34" cy="58" r="19" fill="${hue}"/><circle cx="126" cy="58" r="19" fill="${hue}"/><path d="M34 44 L26 28 M126 44 L134 28" stroke="${hue}" stroke-width="9" stroke-linecap="round"/><path d="M48 78 L62 60 M112 78 L98 60" stroke="${dark}" stroke-width="5"/><circle cx="68" cy="92" r="5" fill="${dark}"/><circle cx="92" cy="92" r="5" fill="${dark}"/><path d="M40 122 L22 138 M60 128 L50 144 M120 122 L138 138 M100 128 L110 144" stroke="${hue}" stroke-width="7" stroke-linecap="round"/>`,
+    lurker: `<ellipse cx="76" cy="96" rx="48" ry="36" fill="${hue}"/><path d="M116 96 L148 70 L148 122 Z" fill="${hue}"/><path d="M66 62 Q60 30 92 22" stroke="${dark}" stroke-width="5" fill="none"/><circle cx="96" cy="22" r="10" fill="#fff3c4"/><circle cx="96" cy="22" r="16" fill="#ffc53d" opacity="0.35"/><path d="M34 104 L46 96 L52 106 L60 96 L66 106" stroke="#fff" stroke-width="3" fill="none"/><circle cx="58" cy="84" r="5" fill="${dark}"/>`,
+    captain: `<path d="M44 140 L52 84 L108 84 L116 140 Z" fill="#3a2b4f"/><circle cx="80" cy="58" r="20" fill="#e8dcc3"/><path d="M46 46 Q80 20 114 46 L106 34 Q80 22 54 34 Z" fill="${dark}"/><circle cx="80" cy="30" r="7" fill="${hue}"/><circle cx="72" cy="56" r="4" fill="${dark}"/><circle cx="88" cy="56" r="4" fill="${dark}"/><path d="M68 72 L92 72 M74 72 L74 80 M82 72 L82 80 M90 72 L90 80" stroke="${dark}" stroke-width="3"/><path d="M52 96 L108 96" stroke="${hue}" stroke-width="6"/>`,
+    mother: `<ellipse cx="80" cy="78" rx="44" ry="38" fill="${hue}"/><path d="M44 106 Q30 130 18 126 M62 112 Q56 138 44 140 M98 112 Q104 138 116 140 M116 106 Q130 130 142 126" stroke="${hue}" stroke-width="10" fill="none" stroke-linecap="round"/><circle cx="64" cy="70" r="6" fill="${dark}"/><circle cx="96" cy="70" r="6" fill="${dark}"/><path d="M64 92 Q80 102 96 92" stroke="${dark}" stroke-width="4" fill="none"/><circle cx="80" cy="52" r="7" fill="#ffd93d"/>`,
+    bell: `<path d="M80 14 L80 30 M58 30 Q80 20 102 30 L108 96 Q112 116 128 122 L32 122 Q48 116 52 96 Z" fill="${hue}"/><rect x="28" y="122" width="104" height="10" rx="4" fill="#9a7b24"/><circle cx="80" cy="140" r="9" fill="#9a7b24"/><path d="M66 44 L76 66 L68 84 M96 50 L88 72" stroke="${dark}" stroke-width="3" fill="none" opacity="0.55"/><circle cx="80" cy="78" r="11" fill="${dark}"/><circle cx="80" cy="78" r="5" fill="#ff4757"/>`,
+    minnow: `<path d="M20 80 Q60 44 108 80 Q60 116 20 80 Z" fill="${hue}"/><path d="M108 80 L140 56 L140 104 Z" fill="${hue}"/><circle cx="44" cy="74" r="5" fill="${dark}"/><path d="M30 90 L42 84 L48 92" stroke="#fff" stroke-width="3" fill="none"/>`,
+  };
+  return `<svg viewBox="0 0 160 160" class="portrait" aria-hidden="true">${body[art] || body.minnow}</svg>`;
+}
+
+// ---------- card motifs ----------
+
+const MOTIFS = {
+  harpoon: '<path d="M14 44 L42 12 M42 12 L34 14 M42 12 L40 20 M14 44 L20 38" stroke-width="4"/>',
+  shield: '<path d="M28 8 L46 14 L46 30 Q46 44 28 50 Q10 44 10 30 L10 14 Z" stroke-width="4"/>',
+  wave: '<path d="M6 36 Q18 22 30 36 Q42 50 54 36 M6 22 Q18 8 30 22" stroke-width="4"/>',
+  ward: '<circle cx="28" cy="28" r="16" stroke-width="4"/><path d="M28 6 L28 14 M28 42 L28 50 M6 28 L14 28 M42 28 L50 28" stroke-width="4"/>',
+  spiral: '<path d="M28 28 m-4 0 a4 4 0 1 1 8 0 a9 9 0 1 1 -18 0 a15 15 0 1 1 30 0" stroke-width="4"/>',
+  shell: '<path d="M28 10 Q48 22 44 42 L12 42 Q8 22 28 10 Z M28 14 L28 42 M18 20 L22 42 M38 20 L34 42" stroke-width="3.5"/>',
+  hook: '<path d="M36 6 L36 34 Q36 48 24 48 Q12 48 12 36 M36 6 L28 14" stroke-width="4"/>',
+  gust: '<path d="M8 22 H38 Q48 22 46 14 M6 34 H44 Q54 34 50 44 M10 46 H30" stroke-width="4"/>',
+  net: '<path d="M10 10 L46 10 L40 46 L16 46 Z M18 10 L22 46 M28 10 L28 46 M38 10 L34 46 M12 22 L44 22 M14 34 L42 34" stroke-width="3"/>',
+  flask: '<path d="M24 6 H32 M26 6 L26 18 L14 40 Q12 48 20 48 L36 48 Q44 48 42 40 L30 18 L30 6 M18 34 H38" stroke-width="3.5"/>',
+  feather: '<path d="M44 8 Q16 14 12 44 M44 8 Q46 30 24 40 M12 44 L20 36" stroke-width="3.5"/>',
+  lantern: '<rect x="18" y="16" width="20" height="26" rx="3" stroke-width="3.5"/><path d="M24 16 Q28 8 32 16 M28 24 L28 34" stroke-width="3.5"/><circle cx="28" cy="30" r="4" fill="currentColor"/>',
+  keel: '<path d="M8 16 L48 16 L40 34 L16 34 Z M28 34 L28 48" stroke-width="4"/>',
+  wall: '<path d="M8 48 L8 20 L18 20 L18 12 L28 12 L28 20 L38 20 L38 12 L48 12 L48 48" stroke-width="3.5"/>',
+  wind: '<path d="M6 20 H34 Q44 20 42 12 M4 32 H46 M8 44 H30 Q38 44 36 50" stroke-width="4"/>',
+  venom: '<circle cx="20" cy="36" r="8" stroke-width="3.5"/><circle cx="38" cy="24" r="6" stroke-width="3.5"/><circle cx="34" cy="42" r="5" stroke-width="3.5"/>',
+  current: '<path d="M8 18 Q20 10 30 18 Q40 26 50 16 M8 34 Q20 26 30 34 Q40 42 50 32" stroke-width="4"/>',
+  anchor: '<circle cx="28" cy="12" r="5" stroke-width="3.5"/><path d="M28 17 L28 44 M14 26 H42 M12 36 Q14 48 28 48 Q42 48 44 36 M12 36 L8 42 M44 36 L48 42" stroke-width="3.5"/>',
+  volley: '<path d="M10 48 L26 10 M22 48 L34 12 M34 48 L44 16" stroke-width="3.5"/>',
+  fog: '<path d="M8 20 H48 M14 30 H42 M8 40 H48" stroke-width="4" stroke-linecap="round"/>',
+  rip: '<path d="M28 6 L16 28 H26 L20 50 L42 24 H30 Z" stroke-width="3.5"/>',
+  glass: '<path d="M10 44 Q28 20 46 44 M14 44 H42 M28 14 L28 22" stroke-width="3.5"/>',
+  maelstrom: '<path d="M28 8 Q48 16 44 32 Q40 46 24 46 Q10 46 12 32 Q14 20 28 22 Q38 24 36 32" stroke-width="4"/>',
+  bite: '<path d="M8 18 Q28 6 48 18 L42 30 L34 20 L26 30 L18 20 L12 30 Z M12 40 Q28 48 44 40" stroke-width="3.5"/>',
+  heart: '<path d="M28 46 Q8 30 12 16 Q16 6 28 14 Q40 6 44 16 Q48 30 28 46 Z" stroke-width="3.5"/>',
+  pool: '<ellipse cx="28" cy="36" rx="20" ry="9" stroke-width="3.5"/><path d="M16 30 Q20 16 28 14 Q36 16 40 30" stroke-width="3.5"/>',
+  brineheart: '<path d="M28 46 Q8 30 12 16 Q16 6 28 14 Q40 6 44 16 Q48 30 28 46 Z M20 30 Q24 26 28 30 Q32 34 36 30" stroke-width="3.5"/>',
+};
+
+function motifSvg(motif) {
+  return `<svg viewBox="0 0 56 56" class="motif" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MOTIFS[motif] || MOTIFS.wave}</svg>`;
+}
+
+// ---------- shared pieces ----------
+
+const KEYWORDS = ['Vulnerable', 'Weak', 'Poison', 'Block', 'Strength', 'Exhaust', 'Energy', 'POWER', 'ALL'];
+function highlight(text) {
+  let out = text;
+  for (const kw of KEYWORDS) out = out.split(kw).join(`<b>${kw}</b>`);
+  return out;
+}
+
+export function cardHtml(inst, opts = {}) {
+  const def = cardDef(inst);
+  const cls = [
+    'card', `type-${def.type}`, `rarity-${def.rarity}`,
+    opts.playable === false ? 'unplayable' : '',
+    opts.selected ? 'selected' : '',
+    opts.mini ? 'mini' : '',
+    opts.extraClass || '',
+  ].join(' ');
+  const data = opts.data || '';
+  return `<div class="${cls}" ${data} role="button" aria-label="${cardName(inst)}">
+    <div class="card-cost">${def.cost}</div>
+    <div class="card-name">${cardName(inst)}</div>
+    <div class="card-art">${motifSvg(def.motif)}</div>
+    <div class="card-type">${def.type.toUpperCase()}</div>
+    <div class="card-text">${highlight(def.text)}</div>
+    <div class="card-rarity-gem"></div>
+  </div>`;
+}
+
+function hpBar(hp, maxHp, cls = '') {
+  const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
+  const tone = pct > 50 ? 'hp-good' : pct > 25 ? 'hp-mid' : 'hp-low';
+  return `<div class="hpbar ${cls}"><div class="hpfill ${tone}" style="width:${pct}%"></div><span class="hptext">${hp} / ${maxHp}</span></div>`;
+}
+
+function statusChips(u) {
+  const chips = [];
+  if (u.block > 0) chips.push(`<span class="chip chip-block">⛨ BLOCK ${u.block}</span>`);
+  if (u.str > 0) chips.push(`<span class="chip chip-str">STR +${u.str}</span>`);
+  if (u.vuln > 0) chips.push(`<span class="chip chip-vuln">VULN ${u.vuln}</span>`);
+  if (u.weak > 0) chips.push(`<span class="chip chip-weak">WEAK ${u.weak}</span>`);
+  if (u.poison > 0) chips.push(`<span class="chip chip-poison">POISON ${u.poison}</span>`);
+  return chips.length ? `<div class="chips">${chips.join('')}</div>` : '';
+}
+
+export function topBarHtml(run, opts = {}) {
+  const rowNow = run.currentId && run.map.nodes.get(run.currentId)
+    ? run.map.nodes.get(run.currentId).row + 1 : 0;
+  const relics = run.relics.map((id) =>
+    `<span class="relic-icon" title="${RELICS[id].name}: ${RELICS[id].text}">${RELICS[id].icon}</span>`).join('');
+  return `<div class="topbar">
+    <div class="logo">TIDEBOUND</div>
+    <div class="top-hp">${hpBar(run.hp, run.maxHp, 'top')}</div>
+    <div class="top-stat gold-stat" title="Gold">◉ ${run.gold}</div>
+    <button class="top-stat deck-btn" id="deck-btn" title="View deck (M)">DECK ${run.deck.length}</button>
+    <div class="top-stat" title="Chart progress">ISLE ${rowNow} / ${TUNING.mapRows + 1}</div>
+    <div class="top-relics">${relics || '<span class="relic-none">no relics yet</span>'}</div>
+    <div class="top-seed">seed ${run.seed}</div>
+  </div>`;
+}
+
+// ---------- screens ----------
+
+export function titleHtml(seed) {
+  return `<div class="title-screen">
+    <div class="moon"></div>
+    <h1 class="game-title">TIDEBOUND</h1>
+    <p class="game-sub">A roguelike deckbuilder of haunted isles.<br>
+    Cross the chart, build your deck, silence the Drowned Bell.</p>
+    <div class="title-actions">
+      <button class="big-btn primary" id="start-btn">SET SAIL</button>
+      <button class="big-btn" id="seed-btn">Seed ${seed}</button>
+    </div>
+    <div class="howto">
+      <div><b>Click</b> a card to play it. Attack cards then ask for a target.</div>
+      <div><b>1–9</b> play hand cards · <b>E</b> ends the turn · <b>M</b> opens your deck.</div>
+      <div>Read the <b>intent</b> above every horror before it strikes. Block, weaken, poison, combine.</div>
+      <div>Rest sites heal <i>or</i> upgrade a card. Elites and treasure hold relics. The Bell waits at the top.</div>
+    </div>
+  </div>`;
+}
+
+export function mapHtml(run) {
+  const reachable = new Set(reachableFrom(run.map, run.currentId));
+  const visited = new Set(run.visited);
+  const pos = (n) => ({ x: 80 + n.x * 1120, y: 594 - n.y * 468 });
+  let lines = '';
+  for (const n of run.map.nodes.values()) {
+    for (const nextId of n.next) {
+      const m = run.map.nodes.get(nextId);
+      const a = pos(n); const b = pos(m);
+      const walked = visited.has(n.id) && visited.has(nextId);
+      lines += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="map-line ${walked ? 'walked' : ''}"/>`;
+    }
+  }
+  let nodes = '';
+  for (const n of run.map.nodes.values()) {
+    const p = pos(n);
+    const t = NODE_TYPES[n.type];
+    const cls = [
+      'map-node', `node-${n.type}`,
+      n.id === run.currentId ? 'current' : '',
+      visited.has(n.id) ? 'visited' : '',
+      reachable.has(n.id) ? 'reachable' : '',
+    ].join(' ');
+    const showLabel = n.type === 'boss' || n.id === run.currentId || reachable.has(n.id);
+    nodes += `<div class="${cls}" data-node="${n.id}" style="left:${p.x}px;top:${p.y}px" title="${t.label}">
+      <span class="node-icon">${t.icon}</span>
+      ${showLabel ? `<span class="node-label">${n.type === 'boss' ? 'DROWNED BELL' : t.label}</span>` : ''}
+    </div>`;
+  }
+  const legend = Object.entries(NODE_TYPES).map(([k, v]) =>
+    `<span class="legend-item node-${k}"><span class="legend-icon">${v.icon}</span> ${v.label}</span>`).join('');
+  return `${topBarHtml(run)}
+  <div class="map-screen">
+    <h2 class="screen-title">Chart of Haunted Isles</h2>
+    <p class="screen-hint">${run.currentId === null ? 'Choose your first isle.' : 'Choose the next isle. The Bell waits at the top.'}</p>
+    <svg class="map-lines" viewBox="0 0 1280 720">${lines}</svg>
+    ${nodes}
+    <div class="map-legend">${legend}</div>
+  </div>`;
+}
+
+function intentHtml(enemy) {
+  const intent = enemy.intent;
+  if (!intent) return '';
+  const danger = intent.kind === 'charge' || intent.kind === 'slam' ? 'intent-danger' : '';
+  return `<div class="intent intent-${intent.kind} ${danger}">
+    <span class="intent-icon">${intentIcon(intent)}</span>
+    <span class="intent-label">${intentLabel(intent, enemy.str)}</span>
+  </div>`;
+}
+
+function enemyHtml(enemy, ui) {
+  if (!enemy.alive) {
+    return `<div class="enemy-unit dead" data-uid="${enemy.uid}"><div class="enemy-grave">✝</div><div class="enemy-name">${enemy.name}</div></div>`;
+  }
+  const targetable = ui.targeting ? 'targetable' : '';
+  return `<div class="enemy-unit ${targetable} ${enemy.boss ? 'boss-unit' : ''}" data-uid="${enemy.uid}">
+    ${intentHtml(enemy)}
+    <div class="enemy-portrait" style="--hue:${enemy.hue}">${portraitSvg(enemy.art, enemy.hue)}</div>
+    <div class="enemy-name">${enemy.name}${enemy.elite ? ' <span class="elite-tag">ELITE</span>' : ''}</div>
+    ${hpBar(enemy.hp, enemy.maxHp)}
+    ${statusChips(enemy)}
+  </div>`;
+}
+
+export function combatHtml(run, combat, ui) {
+  const p = combat.player;
+  const foes = combat.enemies.map((e) => enemyHtml(e, ui)).join('');
+  const orbs = [];
+  const orbMax = Math.max(combat.maxEnergy, combat.energy);
+  for (let i = 0; i < orbMax; i += 1) {
+    orbs.push(`<div class="orb ${i < combat.energy ? 'orb-full' : 'orb-empty'}"></div>`);
+  }
+  const handCards = combat.hand.map((inst, i) => {
+    const def = cardDef(inst);
+    const playable = def.cost <= combat.energy && combat.phase === 'player';
+    const mid = (combat.hand.length - 1) / 2;
+    const rot = (i - mid) * 4;
+    const lift = Math.abs(i - mid) * 5;
+    return `<div class="hand-slot" style="transform: rotate(${rot}deg) translateY(${lift}px); z-index:${10 + i}">
+      ${cardHtml(inst, { playable, selected: ui.selectedIndex === i, data: `data-hand="${i}"` })}
+    </div>`;
+  }).join('');
+  const powers = combat.powers.map((pw) =>
+    `<span class="power-chip">${pw.power === 'stormheart' ? '♥ Stormheart' : pw.power === 'tidepool' ? '◍ Tidepool' : '❖ Brineheart'} ${pw.n}</span>`).join('');
+  const node = run.map.nodes.get(run.currentId);
+  const where = node ? (node.type === 'boss' ? 'THE DROWNED BELL' : `Isle ${node.row + 1} — ${NODE_TYPES[node.type].label}`) : '';
+  // The top bar tracks live combat HP, not the run's between-isles value.
+  return `${topBarHtml({ ...run, hp: p.hp, maxHp: p.maxHp })}
+  <div class="combat-screen">
+    <div class="combat-where">${where} · Turn ${combat.turn}</div>
+    <div class="battlefield">
+      <div class="player-unit" data-uid="player">
+        <div class="player-portrait">${portraitSvg('sailor', '#2ec4b6')}</div>
+        <div class="enemy-name">The Storm-Sailor</div>
+        ${hpBar(p.hp, p.maxHp)}
+        ${statusChips(p)}
+        ${powers ? `<div class="powers-row">${powers}</div>` : ''}
+      </div>
+      <div class="enemy-row">${foes}</div>
+    </div>
+    <div class="ground-line"></div>
+    <div class="pile pile-draw" title="Draw pile"><div class="pile-card">≋</div><span>${combat.drawPile.length}</span></div>
+    <div class="pile pile-discard" title="Discard pile"><div class="pile-card dim">≋</div><span>${combat.discardPile.length}</span></div>
+    <div class="energy-zone">
+      <div class="orbs">${orbs.join('')}</div>
+      <div class="energy-label">${combat.energy} / ${combat.maxEnergy} ENERGY</div>
+    </div>
+    <div class="hand-zone">${handCards}</div>
+    <button class="end-turn-btn" id="end-turn-btn" ${combat.phase !== 'player' || ui.animating ? 'disabled' : ''}>END TURN ▸</button>
+    ${ui.targeting ? '<div class="target-hint">Choose a target</div>' : ''}
+    <div class="turn-banner" id="turn-banner"></div>
+  </div>`;
+}
+
+export function rewardHtml(run, reward) {
+  const cards = reward.cards.map((id, i) =>
+    `<div class="reward-card">${cardHtml({ uid: 0, id, upgraded: false }, { data: `data-reward="${i}"` })}</div>`).join('');
+  const relicPanel = reward.relic ? `<div class="relic-offer">
+      <div class="relic-offer-icon">${RELICS[reward.relic].icon}</div>
+      <div><b>${RELICS[reward.relic].name}</b><br>${RELICS[reward.relic].text}</div>
+      <button class="big-btn primary" id="claim-relic-btn">CLAIM RELIC</button>
+    </div>` : '';
+  return `${topBarHtml(run)}
+  <div class="panel-screen">
+    <h2 class="screen-title">Victory on the isle!</h2>
+    <p class="screen-hint gold-hint">+${reward.gold} Gold plundered. Choose a card for your deck, or sail on.</p>
+    ${relicPanel}
+    <div class="reward-row">${cards}</div>
+    <button class="big-btn" id="skip-reward-btn">Skip — sail on</button>
+    <div class="deck-strip-label">YOUR DECK — ${run.deck.length} CARDS</div>
+    <div class="deck-strip">${run.deck.map((inst) => `<div class="strip-card">${cardHtml(inst, { mini: true })}</div>`).join('')}</div>
+  </div>`;
+}
+
+export function restHtml(run, upgrading) {
+  if (upgrading) {
+    const cards = run.deck.map((inst, i) =>
+      `<div class="grid-card">${cardHtml(inst, { mini: true, playable: !inst.upgraded, data: `data-upgrade="${inst.uid}"` })}</div>`).join('');
+    return `${topBarHtml(run)}
+    <div class="panel-screen">
+      <h2 class="screen-title">Sharpen a card</h2>
+      <p class="screen-hint">Choose a card to upgrade (+). Upgraded cards hit harder and guard better.</p>
+      <div class="card-grid">${cards}</div>
+      <button class="big-btn" id="rest-back-btn">Back</button>
+    </div>`;
+  }
+  const healAmt = Math.round(run.maxHp * TUNING.restHealFraction);
+  return `${topBarHtml(run)}
+  <div class="panel-screen">
+    <h2 class="screen-title">A calm shore</h2>
+    <p class="screen-hint">The tide is gentle here. Mend your wounds, or sharpen a card for the road ahead.</p>
+    <div class="choice-row">
+      <button class="choice-card" id="rest-heal-btn"><span class="choice-icon">✚</span><b>Rest</b><span>Heal ${healAmt} HP (${run.hp} → ${Math.min(run.maxHp, run.hp + healAmt)})</span></button>
+      <button class="choice-card" id="rest-upgrade-btn"><span class="choice-icon">⬆</span><b>Upgrade</b><span>Improve one card permanently</span></button>
+    </div>
+  </div>`;
+}
+
+export function shopHtml(run, stock, removing) {
+  if (removing) {
+    const cards = run.deck.map((inst) =>
+      `<div class="grid-card">${cardHtml(inst, { mini: true, data: `data-remove="${inst.uid}"` })}</div>`).join('');
+    return `${topBarHtml(run)}
+    <div class="panel-screen">
+      <h2 class="screen-title">Remove a card — ${stock.removePrice} Gold</h2>
+      <p class="screen-hint">A leaner deck draws its best cards more often. Choose one to leave behind.</p>
+      <div class="card-grid">${cards}</div>
+      <button class="big-btn" id="shop-back-btn">Back</button>
+    </div>`;
+  }
+  const items = stock.cards.map((item, i) => `<div class="shop-item">
+      ${cardHtml({ uid: 0, id: item.id, upgraded: false }, { playable: !item.sold && run.gold >= item.price, data: `data-buy="${i}"` })}
+      <div class="price ${item.sold ? 'sold' : run.gold < item.price ? 'cant' : ''}">${item.sold ? 'SOLD' : `◉ ${item.price}`}</div>
+    </div>`).join('');
+  const relicItem = stock.relic ? `<div class="shop-item relic-item">
+      <div class="relic-shop-icon">${RELICS[stock.relic.id].icon}</div>
+      <b>${RELICS[stock.relic.id].name}</b><span>${RELICS[stock.relic.id].text}</span>
+      <button class="big-btn ${stock.relic.sold || run.gold < stock.relic.price ? '' : 'primary'}" id="buy-relic-btn" ${stock.relic.sold || run.gold < stock.relic.price ? 'disabled' : ''}>${stock.relic.sold ? 'SOLD' : `Buy ◉ ${stock.relic.price}`}</button>
+    </div>` : '';
+  return `${topBarHtml(run)}
+  <div class="panel-screen">
+    <h2 class="screen-title">The Gull Market</h2>
+    <p class="screen-hint">You carry <b class="gold-hint">◉ ${run.gold} Gold</b>. Spend it before the Bell does.</p>
+    <div class="shop-row">${items}${relicItem}</div>
+    <div class="choice-row">
+      <button class="big-btn" id="shop-remove-btn" ${stock.removeUsed || run.gold < stock.removePrice ? 'disabled' : ''}>Remove a card — ◉ ${stock.removePrice}</button>
+      <button class="big-btn primary" id="shop-leave-btn">Sail on</button>
+    </div>
+  </div>`;
+}
+
+export function eventHtml(run, event, result) {
+  if (result) {
+    return `${topBarHtml(run)}
+    <div class="panel-screen">
+      <h2 class="screen-title">${event.title}</h2>
+      <p class="event-body">${result.text}</p>
+      <button class="big-btn primary" id="event-continue-btn">Sail on</button>
+    </div>`;
+  }
+  const choices = event.choices.map((c, i) =>
+    `<button class="choice-card wide" data-event-choice="${i}"><b>${c.label}</b><span>${c.hint}</span></button>`).join('');
+  return `${topBarHtml(run)}
+  <div class="panel-screen">
+    <h2 class="screen-title">${event.title}</h2>
+    <p class="event-body">${event.body}</p>
+    <div class="choice-col">${choices}</div>
+  </div>`;
+}
+
+export function treasureHtml(run, relicId) {
+  const body = relicId
+    ? `<div class="relic-offer big">
+        <div class="relic-offer-icon">${RELICS[relicId].icon}</div>
+        <div><b>${RELICS[relicId].name}</b><br>${RELICS[relicId].text}</div>
+      </div>`
+    : '<p class="event-body">The chest holds only salt and 60 Gold. You take the gold.</p>';
+  return `${topBarHtml(run)}
+  <div class="panel-screen">
+    <h2 class="screen-title">Sunken treasure</h2>
+    ${body}
+    <button class="big-btn primary" id="treasure-claim-btn">${relicId ? 'Claim relic' : 'Take the gold'}</button>
+  </div>`;
+}
+
+export function summaryHtml(run, elapsedSec) {
+  const won = run.outcome === 'victory';
+  const mins = Math.floor(elapsedSec / 60);
+  const secs = String(elapsedSec % 60).padStart(2, '0');
+  const counts = new Map();
+  for (const c of run.deck) counts.set(cardName(c), (counts.get(cardName(c)) || 0) + 1);
+  const deckList = [...counts.entries()].sort().map(([n, k]) => `<span class="deck-entry">${n}${k > 1 ? ` ×${k}` : ''}</span>`).join('');
+  const relicList = run.relics.length
+    ? run.relics.map((id) => `<span class="deck-entry">${RELICS[id].icon} ${RELICS[id].name}</span>`).join('')
+    : '<span class="deck-entry">none</span>';
+  return `${topBarHtml(run)}
+  <div class="panel-screen summary">
+    <h2 class="screen-title ${won ? 'victory-title' : 'defeat-title'}">${won ? 'THE BELL FALLS SILENT' : 'THE TIDE TAKES ANOTHER'}</h2>
+    <p class="screen-hint">${won
+      ? 'Dawn breaks over a quiet sea. The chart is yours, storm-sailor.'
+      : `Your run ended at isle ${run.stats.roomsCleared}. The sea keeps what it catches.`}</p>
+    <div class="stats-grid">
+      <div><b>${run.stats.roomsCleared}</b><span>isles cleared</span></div>
+      <div><b>${run.stats.combatsWon}</b><span>combats won</span></div>
+      <div><b>${run.stats.turnsTotal}</b><span>turns taken</span></div>
+      <div><b>${run.stats.damageDealt}</b><span>damage dealt</span></div>
+      <div><b>${run.stats.cardsPlayed}</b><span>cards played</span></div>
+      <div><b>${run.gold}</b><span>gold held</span></div>
+      <div><b>${mins}:${secs}</b><span>time at sea</span></div>
+      <div><b>${run.deck.length}</b><span>cards in deck</span></div>
+    </div>
+    <h3>Final deck</h3><div class="deck-list">${deckList}</div>
+    <h3>Relics</h3><div class="deck-list">${relicList}</div>
+    <div class="choice-row">
+      <button class="big-btn primary" id="new-run-btn">New run — new seed</button>
+      <button class="big-btn" id="retry-btn">Retry seed ${run.seed}</button>
+    </div>
+  </div>`;
+}
+
+export function deckOverlayHtml(run) {
+  const cards = run.deck.map((inst) => `<div class="grid-card">${cardHtml(inst, { mini: true })}</div>`).join('');
+  return `<div class="overlay" id="deck-overlay">
+    <div class="overlay-panel">
+      <h2>Your deck — ${run.deck.length} cards</h2>
+      <div class="card-grid">${cards}</div>
+      <button class="big-btn primary" id="deck-close-btn">Close (M)</button>
+    </div>
+  </div>`;
+}
+
+export { CARDS };
