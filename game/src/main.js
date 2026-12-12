@@ -1,35 +1,36 @@
-// Boot, screen routing, input, and combat animation. Logic lives in
-// combat.js/run.js; this file turns their event queues into motion and
-// sound, and stages the deterministic ?shot= scenes for screenshots.
-
+// Boot, routing, input, animation. Logic lives in combat.js/run.js;
+// this file turns event queues into motion/sound and stages ?shot= scenes.
 import { STAGE_W, STAGE_H } from './config.js';
 import { cardDef, makeCard, CARDS } from './cards.js';
-import { createCombat, playCard, endTurn, autoPlayTurn, simulateCombat, livingEnemies } from './combat.js';
+import { createCombat, playCard, endTurn, autoPlayTurn, simulateCombat, livingEnemies, canPlay } from './combat.js';
 import { intentDamage } from './enemies.js';
-import {
-  newRun, moveTo, nextNodes, startNodeCombat, applyCombatVictory, gainRelic,
-  restHeal, restUpgrade, shopStock, treasureRelic, rollEvent, applyEventChoice,
-  chooseNextNode,
-} from './run.js';
-import {
-  titleHtml, mapHtml, combatHtml, rewardHtml, restHtml, shopHtml,
-  eventHtml, treasureHtml, summaryHtml, deckOverlayHtml,
-} from './render.js';
+import { newRun, moveTo, nextNodes, startNodeCombat, applyCombatVictory, gainRelic, restHeal, restUpgrade, shopStock, treasureRelic, rollEvent, applyEventChoice, chooseNextNode, advanceAct } from './run.js';
+import { newUi, handleCombatKey } from './input.js';
+import { titleHtml, mapHtml, combatHtml, rewardHtml, restHtml, shopHtml, eventHtml, treasureHtml, summaryHtml, deckOverlayHtml } from './render.js';
 import { Juice } from './juice.js';
 import { initAudio, sfx } from './audio.js';
-
 const params = new URLSearchParams(location.search);
 const SHOT = params.get('shot');
 const BASE_SEED = Number(params.get('seed') || 7) >>> 0;
-
 const stageEl = document.getElementById('stage');
 const scaleEl = document.getElementById('stage-scale');
 const screenEl = document.getElementById('screen');
 const juice = new Juice(stageEl, document.getElementById('fx-canvas'), document.getElementById('floater-layer'));
 if (SHOT) juice.reduced = true; // still frames must not drift
-
+function loadJson(key, fallback) {
+  try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
+}
+function saveJson(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
+}
+const settings = loadJson('tidebound-settings', {
+  reduced: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+  bigText: false,
+});
+let history = loadJson('tidebound-history', []);
 const G = {
   seed: BASE_SEED,
+  ascension: loadJson('tidebound-ascension', 0),
   run: null,
   combat: null,
   screen: 'title',
@@ -42,10 +43,25 @@ const G = {
   shopRemoving: false,
   restUpgrading: false,
   deckOpen: false,
+  recorded: false,
   startTime: 0,
-  ui: { selectedIndex: -1, targeting: false, animating: false },
+  ui: newUi(),
 };
-
+function applySettings() {
+  document.body.classList.toggle('reduced-motion', !!settings.reduced);
+  document.body.classList.toggle('big-text', !!settings.bigText);
+  juice.reduced = !!settings.reduced || !!SHOT;
+  saveJson('tidebound-settings', settings);
+}
+applySettings();
+function announce(msg) {
+  const el = document.getElementById('announcer');
+  if (el) el.textContent = msg;
+}
+function intentSummary() {
+  if (!G.combat) return '';
+  return livingEnemies(G.combat).map((e) => `${e.name}: ${e.intent ? e.intent.kind : 'waiting'}`).join('. ');
+}
 function fitStage() {
   const s = Math.min(window.innerWidth / STAGE_W, window.innerHeight / STAGE_H);
   scaleEl.style.transform = `translate(-50%, -50%) scale(${s})`;
@@ -53,7 +69,6 @@ function fitStage() {
 }
 window.addEventListener('resize', fitStage);
 fitStage();
-
 let lastFrame = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - lastFrame) / 1000);
@@ -62,11 +77,8 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-
 window.addEventListener('pointerdown', () => initAudio(), { once: true });
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 function centerOf(el) {
   const s = Number(scaleEl.dataset.scale || 1);
   const stageRect = stageEl.getBoundingClientRect();
@@ -76,20 +88,16 @@ function centerOf(el) {
     y: (r.top + r.height / 2 - stageRect.top) / s,
   };
 }
-
 function enemyEl(uid) {
   return screenEl.querySelector(`.enemy-unit[data-uid="${uid}"] .enemy-portrait`)
     || screenEl.querySelector(`.enemy-unit[data-uid="${uid}"]`);
 }
-
 // ---------- mounting ----------
-
 function mount(html) {
   screenEl.innerHTML = html;
   const deckBtn = document.getElementById('deck-btn');
   if (deckBtn) deckBtn.addEventListener('click', () => toggleDeck(true));
 }
-
 function toggleDeck(open) {
   const existing = document.getElementById('deck-overlay');
   if (existing) existing.remove();
@@ -99,39 +107,54 @@ function toggleDeck(open) {
     document.getElementById('deck-close-btn').addEventListener('click', () => toggleDeck(false));
   }
 }
-
+function dailySeed() {
+  const d = new Date();
+  return Number(`${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`);
+}
 function showTitle() {
   G.screen = 'title';
-  mount(titleHtml(G.seed));
+  mount(titleHtml({ seed: G.seed, ascension: G.ascension, settings, history }));
   document.getElementById('start-btn').addEventListener('click', () => startRun(G.seed));
+  document.getElementById('daily-btn').addEventListener('click', () => { G.seed = dailySeed(); startRun(G.seed); });
   document.getElementById('seed-btn').addEventListener('click', () => {
     G.seed = (G.seed + 1) >>> 0;
     showTitle();
   });
+  document.getElementById('seed-use-btn').addEventListener('click', () => {
+    const v = Number(document.getElementById('seed-input').value);
+    if (Number.isFinite(v) && v >= 0) { G.seed = v >>> 0; showTitle(); }
+  });
+  screenEl.querySelectorAll('[data-asc]').forEach((el) => {
+    el.addEventListener('click', () => {
+      G.ascension = Number(el.dataset.asc);
+      saveJson('tidebound-ascension', G.ascension);
+      showTitle();
+    });
+  });
+  document.getElementById('motion-toggle').addEventListener('click', () => { settings.reduced = !settings.reduced; applySettings(); showTitle(); });
+  document.getElementById('text-toggle').addEventListener('click', () => { settings.bigText = !settings.bigText; applySettings(); showTitle(); });
 }
-
 function startRun(seed) {
-  G.run = newRun(seed);
+  G.run = newRun(seed, G.ascension);
+  G.recorded = false;
   G.startTime = Date.now();
+  announce(`Act 1. ${G.run.map.chartName}. Choose your first isle.`);
   showMap();
 }
-
 function showMap() {
   G.screen = 'map';
   G.combat = null;
-  G.ui = { selectedIndex: -1, targeting: false, animating: false };
+  G.ui = newUi();
   mount(mapHtml(G.run));
   screenEl.querySelectorAll('.map-node.reachable').forEach((el) => {
     el.addEventListener('click', () => enterNode(el.dataset.node));
   });
 }
-
 function enterNode(nodeId) {
   const node = moveTo(G.run, nodeId);
   G.run.stats.roomsCleared += 1;
   resolveNode(node);
 }
-
 function resolveNode(node) {
   if (node.type === 'battle' || node.type === 'elite' || node.type === 'boss') {
     G.eventCombat = false;
@@ -152,23 +175,20 @@ function resolveNode(node) {
     showTreasure();
   }
 }
-
 // ---------- combat ----------
-
 function beginCombat(node) {
   G.combat = startNodeCombat(G.run, node);
   G.screen = 'combat';
-  G.ui = { selectedIndex: -1, targeting: false, animating: false };
+  G.ui = newUi();
   renderCombat();
   if (node.type === 'boss') sfx.bell();
-  showBanner(node.type === 'boss' ? 'THE DROWNED BELL' : 'YOUR TURN');
+  showBanner(node.type === 'boss' ? G.run.map.bossName : 'YOUR TURN');
+  announce(`Combat at ${node.name || 'the isle'}. ${intentSummary()}. Your turn.`);
 }
-
 function renderCombat() {
   mount(combatHtml(G.run, G.combat, G.ui));
   bindCombat();
 }
-
 function bindCombat() {
   screenEl.querySelectorAll('[data-hand]').forEach((el) => {
     el.addEventListener('click', () => onCardClick(Number(el.dataset.hand)));
@@ -183,7 +203,6 @@ function bindCombat() {
   const endBtn = document.getElementById('end-turn-btn');
   if (endBtn) endBtn.addEventListener('click', endTurnFlow);
 }
-
 function showBanner(text) {
   const banner = document.getElementById('turn-banner');
   if (!banner) return;
@@ -192,24 +211,25 @@ function showBanner(text) {
   void banner.offsetWidth;
   banner.classList.add('show');
 }
-
 function onCardClick(index) {
   if (G.ui.animating || G.combat.phase !== 'player') return;
   const inst = G.combat.hand[index];
   if (!inst) return;
   const def = cardDef(inst);
-  if (def.cost > G.combat.energy) { sfx.select(); return; }
+  G.ui.focusIndex = index;
+  if (!canPlay(G.combat, inst)) { sfx.select(); renderCombat(); return; }
   sfx.select();
   if (def.target === 'enemy' && livingEnemies(G.combat).length > 1) {
     G.ui.selectedIndex = index;
     G.ui.targeting = true;
+    G.ui.targetIndex = 0;
     renderCombat();
+    announce(`${def.name} selected. Aiming at ${livingEnemies(G.combat)[0].name}. Arrow keys change target, Enter plays.`);
     return;
   }
   const target = def.target === 'enemy' ? livingEnemies(G.combat)[0] : null;
   playFlow(index, target ? target.uid : null);
 }
-
 async function flyCard(fromEl, toEl) {
   if (!fromEl || !toEl || juice.reduced) return;
   const s = Number(scaleEl.dataset.scale || 1);
@@ -230,10 +250,11 @@ async function flyCard(fromEl, toEl) {
   await anim.finished.catch(() => {});
   clone.remove();
 }
-
 async function animateEvents(events, pace = 1) {
   for (const ev of events) {
     if (ev.t === 'hit') {
+      const foe = G.combat.enemies.find((e) => e.uid === ev.uid);
+      announce(ev.hpLoss > 0 ? `${foe ? foe.name : 'Enemy'} takes ${ev.hpLoss} damage.` : `${foe ? foe.name : 'Enemy'} blocked the hit.`);
       const el = enemyEl(ev.uid);
       if (el) {
         const c = centerOf(el);
@@ -248,6 +269,7 @@ async function animateEvents(events, pace = 1) {
       if (ev.hpLoss >= 12) sfx.bigHit(); else sfx.hit();
       await sleep(210 * pace);
     } else if (ev.t === 'playerHit') {
+      announce(ev.hpLoss > 0 ? `You take ${ev.hpLoss} damage. ${G.combat.player.hp} HP left.` : 'Your Block absorbed the hit.');
       const el = screenEl.querySelector('.player-portrait');
       if (el) {
         const c = centerOf(el);
@@ -264,6 +286,7 @@ async function animateEvents(events, pace = 1) {
       } else sfx.block();
       await sleep(230 * pace);
     } else if (ev.t === 'block') {
+      if (ev.who === 'player') announce(`Block ${G.combat.player.block}.`);
       const el = ev.who === 'player' ? screenEl.querySelector('.player-portrait') : enemyEl(ev.uid);
       if (el) {
         const c = centerOf(el);
@@ -328,7 +351,6 @@ async function animateEvents(events, pace = 1) {
     }
   }
 }
-
 async function playFlow(handIndex, targetUid) {
   if (G.ui.animating) return;
   const cardEl = screenEl.querySelector(`[data-hand="${handIndex}"]`);
@@ -347,7 +369,6 @@ async function playFlow(handIndex, targetUid) {
   renderCombat();
   await afterAction();
 }
-
 async function endTurnFlow() {
   if (G.ui.animating || G.combat.phase !== 'player') return;
   G.ui.animating = true;
@@ -362,10 +383,9 @@ async function endTurnFlow() {
   await animateEvents(G.combat.events.slice(before), 1.1);
   G.ui.animating = false;
   renderCombat();
-  if (G.combat.phase === 'player') showBanner('YOUR TURN');
+  if (G.combat.phase === 'player') { showBanner('YOUR TURN'); announce(`Your turn. ${intentSummary()}.`); }
   await afterAction();
 }
-
 async function afterAction() {
   if (G.combat.phase === 'won') {
     sfx.victory();
@@ -374,11 +394,12 @@ async function afterAction() {
     const rewardNode = G.eventCombat ? { ...node, type: 'elite' } : node;
     const reward = applyCombatVictory(G.run, G.combat, rewardNode);
     if (G.eventCombat) { G.run.gold += reward.gold; G.eventCombat = false; }
-    if (node.type === 'boss') {
+    if (node.type === 'boss' && !reward.actCleared) {
       G.run.outcome = 'victory';
       showSummary();
       return;
     }
+    if (reward.actCleared) announce('Act 1 cleared. The Drowned Bell falls silent. Descend to Act 2.');
     G.reward = reward;
     showReward();
   } else if (G.combat.phase === 'lost') {
@@ -389,9 +410,7 @@ async function afterAction() {
     showSummary();
   }
 }
-
 // ---------- reward / rest / shop / event / treasure ----------
-
 function showReward() {
   G.screen = 'reward';
   mount(rewardHtml(G.run, G.reward));
@@ -402,17 +421,23 @@ function showReward() {
     sfx.coin();
     showReward();
   });
+  const finishReward = () => {
+    if (G.reward.actCleared) {
+      advanceAct(G.run);
+      announce(`Act 2. ${G.run.map.chartName}. The Sunken Choir waits.`);
+    }
+    showMap();
+  };
   screenEl.querySelectorAll('[data-reward]').forEach((el) => {
     el.addEventListener('click', () => {
       const id = G.reward.cards[Number(el.dataset.reward)];
       G.run.deck.push(makeCard(id));
       sfx.coin();
-      showMap();
+      finishReward();
     });
   });
-  document.getElementById('skip-reward-btn').addEventListener('click', showMap);
+  document.getElementById('skip-reward-btn').addEventListener('click', finishReward);
 }
-
 function showRest() {
   G.screen = 'rest';
   mount(restHtml(G.run, G.restUpgrading));
@@ -430,7 +455,6 @@ function showRest() {
     document.getElementById('rest-upgrade-btn').addEventListener('click', () => { G.restUpgrading = true; showRest(); });
   }
 }
-
 function showShop() {
   G.screen = 'shop';
   mount(shopHtml(G.run, G.stock, G.shopRemoving));
@@ -442,7 +466,8 @@ function showShop() {
         if (idx >= 0 && G.run.gold >= G.stock.removePrice) {
           G.run.deck.splice(idx, 1);
           G.run.gold -= G.stock.removePrice;
-          G.stock.removeUsed = true;
+          G.run.removals += 1;
+          G.stock.removePrice = 75 + G.run.removals * 25;
           sfx.coin();
         }
         G.shopRemoving = false;
@@ -478,7 +503,6 @@ function showShop() {
   if (removeBtn) removeBtn.addEventListener('click', () => { G.shopRemoving = true; showShop(); });
   document.getElementById('shop-leave-btn').addEventListener('click', showMap);
 }
-
 function showEvent() {
   G.screen = 'event';
   mount(eventHtml(G.run, G.event, G.eventResult));
@@ -500,7 +524,6 @@ function showEvent() {
     });
   });
 }
-
 function showTreasure() {
   G.screen = 'treasure';
   mount(treasureHtml(G.run, G.treasure));
@@ -511,9 +534,13 @@ function showTreasure() {
     showMap();
   });
 }
-
 function showSummary() {
   G.screen = 'summary';
+  if (!G.recorded && G.run) {
+    G.recorded = true;
+    history = [{ seed: G.run.seed, act: G.run.act, result: G.run.outcome, asc: G.run.ascension }, ...history].slice(0, 8);
+    saveJson('tidebound-history', history);
+  }
   const elapsed = Math.max(0, Math.floor((Date.now() - G.startTime) / 1000));
   mount(summaryHtml(G.run, elapsed));
   document.getElementById('new-run-btn').addEventListener('click', () => {
@@ -522,34 +549,33 @@ function showSummary() {
   });
   document.getElementById('retry-btn').addEventListener('click', () => startRun(G.run.seed));
 }
-
 // ---------- keyboard ----------
-
 window.addEventListener('keydown', (e) => {
+  if (e.target && e.target.tagName === 'INPUT') return; // custom seed field
   if (e.key === 'm' || e.key === 'M') { toggleDeck(!G.deckOpen); return; }
-  if (e.key === 'Escape') {
-    if (G.deckOpen) toggleDeck(false);
-    else if (G.ui.targeting) { G.ui.targeting = false; G.ui.selectedIndex = -1; renderCombat(); }
-    return;
+  if (e.key === 'Escape' && G.deckOpen) { toggleDeck(false); return; }
+  if (G.screen === 'map' && (e.key === 'Enter' || e.key === ' ')) {
+    const focused = document.activeElement;
+    if (focused && focused.dataset && focused.dataset.node) { e.preventDefault(); enterNode(focused.dataset.node); return; }
   }
-  if (G.screen !== 'combat' || G.ui.animating) return;
-  if (e.key === 'e' || e.key === 'E' || e.key === ' ') { e.preventDefault(); endTurnFlow(); return; }
-  const n = Number(e.key);
-  if (n >= 1 && n <= 9) {
+  if (G.screen !== 'combat') return;
+  if (['Tab', ' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) e.preventDefault();
+  const result = handleCombatKey(G.ui, G.combat, e.key);
+  if (result.action === 'play') { sfx.select(); playFlow(result.handIndex, result.targetUid); return; }
+  if (result.action === 'endTurn') { endTurnFlow(); return; }
+  if (result.changed) {
+    renderCombat();
     if (G.ui.targeting) {
       const foes = livingEnemies(G.combat);
-      if (foes[n - 1]) playFlow(G.ui.selectedIndex, foes[n - 1].uid);
-    } else if (G.combat.hand[n - 1]) {
-      onCardClick(n - 1);
+      const aimed = foes[Math.min(G.ui.targetIndex, foes.length - 1)];
+      if (aimed) announce(`Aiming at ${aimed.name}, ${aimed.hp} HP. Enter plays, arrows change target, Escape cancels.`);
+    } else if (G.combat.hand[G.ui.focusIndex]) {
+      const inst = G.combat.hand[G.ui.focusIndex];
+      announce(`${cardDef(inst).name} selected. ${cardDef(inst).text}`);
     }
   }
 });
-
 // ---------- screenshot staging ----------
-// Staged scenes are real states reached through the game's own logic: the
-// greedy auto-player sails the run, and the camera stops at the moment the
-// brief asks for. Seed search is deterministic from ?seed=.
-
 function autoPick(run, reward) {
   if (reward.relic) gainRelic(run, reward.relic);
   if (reward.cards.length === 0) return;
@@ -557,9 +583,6 @@ function autoPick(run, reward) {
   const best = reward.cards.slice().sort((a, b) => rank[CARDS[b].rarity] - rank[CARDS[a].rarity])[0];
   if (run.deck.length < 18 || rank[CARDS[best].rarity] >= 2) run.deck.push(makeCard(best));
 }
-
-// Sails greedily. hooks.onCombatStart(run, node, combat) may return true to
-// stop with that combat live; hooks.onReward(run, reward) likewise.
 function autoAdvance(run, hooks = {}) {
   for (let step = 0; step < 200; step += 1) {
     const node = chooseNextNode(run);
@@ -576,7 +599,15 @@ function autoAdvance(run, hooks = {}) {
       const phase = simulateCombat(combat);
       if (phase !== 'won') { run.outcome = 'defeat'; return 'defeat'; }
       const reward = applyCombatVictory(run, combat, node);
-      if (node.type === 'boss') { run.outcome = 'victory'; return 'victory'; }
+      if (node.type === 'boss') {
+        if (reward.actCleared) {
+          autoPick(run, reward);
+          advanceAct(run);
+          if (hooks.onMap && hooks.onMap(run)) return 'map';
+          continue;
+        }
+        run.outcome = 'victory'; return 'victory';
+      }
       if (hooks.onReward && hooks.onReward(run, reward)) { G.reward = reward; return 'reward'; }
       autoPick(run, reward);
       if (hooks.onMap && hooks.onMap(run)) return 'map';
@@ -588,6 +619,7 @@ function autoAdvance(run, hooks = {}) {
       }
       if (hooks.onMap && hooks.onMap(run)) return 'map';
     } else if (node.type === 'shop') {
+      if (hooks.onShop && hooks.onShop(run, node)) return 'shop';
       const stock = shopStock(run);
       for (const item of stock.cards) {
         if (run.gold >= item.price + 20 && CARDS[item.id].rarity !== 'common') {
@@ -602,7 +634,7 @@ function autoAdvance(run, hooks = {}) {
       if (hooks.onMap && hooks.onMap(run)) return 'map';
     } else if (node.type === 'event') {
       const event = rollEvent(run);
-      const result = applyEventChoice(run, event, run.rng.int(0, event.choices.length - 1));
+      const result = applyEventChoice(run, event, run.hp / run.maxHp < 0.55 ? 0 : Math.min(1, event.choices.length - 1));
       if (result.combat === 'elite') {
         const fakeNode = { ...node, type: 'elite' };
         const combat = startNodeCombat(run, fakeNode);
@@ -617,7 +649,6 @@ function autoAdvance(run, hooks = {}) {
   }
   return 'stuck';
 }
-
 function stageCover() {
   for (let off = 0; off < 400; off += 1) {
     const run = newRun((BASE_SEED + off) >>> 0);
@@ -646,33 +677,55 @@ function stageCover() {
     const before = combat.events.length;
     playCard(combat, riptideIdx, target.uid);
     const hit = combat.events.slice(before).find((e) => e.t === 'hit');
+    G.ui = newUi();
+    const aimIdx = combat.hand.findIndex((c) => cardDef(c).target === 'enemy' && canPlay(combat, c));
+    if (aimIdx >= 0) {
+      G.ui.focusIndex = aimIdx;
+      G.ui.selectedIndex = aimIdx;
+      G.ui.targeting = true;
+      G.ui.targetIndex = Math.max(0, livingEnemies(combat).indexOf(target));
+    }
     G.screen = 'combat';
     renderCombat();
     const el = enemyEl(target.uid);
     if (el && hit) {
       const c = centerOf(el);
-      juice.floater(c.x + 48, c.y - 6, `-${hit.hpLoss}`, 'floater-big', true);
+      juice.floater(c.x + 66, c.y - 18, `-${hit.hpLoss}`, 'floater-big', true);
       el.classList.add('staged-hit');
     }
     return;
   }
 }
-
 function stageMap() {
-  for (let off = 0; off < 200; off += 1) {
+  for (let off = 0; off < 400; off += 1) {
     const run = newRun((BASE_SEED + off) >>> 0);
     const result = autoAdvance(run, {
-      onMap: (r) => r.visited.length >= 6,
+      onMap: (r) => r.act === 2 && r.visited.length >= 5,
     });
     if (result === 'map') {
       G.run = run;
-      G.startTime = Date.now() - 300000;
+      G.startTime = Date.now() - 600000;
       showMap();
       return;
     }
   }
 }
-
+function stageShop() {
+  for (let off = 0; off < 400; off += 1) {
+    const run = newRun((BASE_SEED + off) >>> 0);
+    const result = autoAdvance(run, {
+      onShop: (r) => r.gold >= 100 && r.deck.length >= 12,
+    });
+    if (result === 'shop') {
+      G.run = run;
+      G.startTime = Date.now() - 420000;
+      G.stock = shopStock(run);
+      G.shopRemoving = false;
+      showShop();
+      return;
+    }
+  }
+}
 function stageReward() {
   for (let off = 0; off < 200; off += 1) {
     const run = newRun((BASE_SEED + off) >>> 0);
@@ -688,19 +741,17 @@ function stageReward() {
     }
   }
 }
-
 function stageBoss() {
   for (let off = 0; off < 400; off += 1) {
     const run = newRun((BASE_SEED + off) >>> 0);
     let bossCombat = null;
     const result = autoAdvance(run, {
       onCombatStart: (r, node, combat) => {
-        if (node.type === 'boss') { bossCombat = combat; return true; }
+        if (node.type === 'boss' && r.act === 2) { bossCombat = combat; return true; }
         return false;
       },
     });
     if (result !== 'combat' || !bossCombat) continue;
-    // Fight until the Bell telegraphs its slam with a Power already burning.
     let lastHit = null;
     let ok = false;
     for (let t = 0; t < 40 && bossCombat.phase === 'player'; t += 1) {
@@ -732,7 +783,6 @@ function stageBoss() {
     }
     return;
   }
-  // Fallback: a victory summary, still reached by sailing the whole chart.
   for (let off = 0; off < 200; off += 1) {
     const run = newRun((BASE_SEED + off) >>> 0);
     const result = autoAdvance(run);
@@ -744,11 +794,10 @@ function stageBoss() {
     }
   }
 }
-
 // ---------- boot ----------
-
 if (SHOT === 'cover') stageCover();
 else if (SHOT === 'map') stageMap();
+else if (SHOT === 'shop') stageShop();
 else if (SHOT === 'reward') stageReward();
 else if (SHOT === 'boss') stageBoss();
 else showTitle();
