@@ -1,7 +1,5 @@
-// Chart generation: a branching map of haunted isles, twelve rows deep,
-// with the Drowned Bell waiting above the last row. Paths are walked from
-// the bottom row to the top so every isle is reachable and the boss can
-// always be reached from any start.
+// Chart generation: 12-row branching map; paths walked bottom-to-top so
+// every isle is reachable and the boss is always reachable.
 
 import { TUNING } from './config.js';
 
@@ -12,10 +10,15 @@ export const NODE_TYPES = {
   shop: { label: 'Shop', icon: '$' },
   event: { label: 'Event', icon: '?' },
   treasure: { label: 'Treasure', icon: '◆' },
-  boss: { label: 'The Drowned Bell', icon: '🔔' },
+  boss: { label: 'Boss', icon: '🔔' },
 };
 
-export function generateMap(rng) {
+export const ACT_NAMES = {
+  1: { chart: 'Chart of Haunted Isles', boss: 'THE DROWNED BELL', isles: ['Gull Roost', 'Eel Shallows', 'Barnacle Reef', 'Siren Cove', 'Lantern Deep', 'Crab Shoals', 'Wraith Hollow', 'Bell Approach'] },
+  2: { chart: 'Chart of the Sunken Deep', boss: 'THE SUNKEN CHOIR', isles: ['Glass Shoals', 'Rust Cathedral', 'Echo Vaults', 'Roc Aerie', 'Abyssal Gate', 'Choir Trench', 'Drowned Spire', 'Silent Deep'] },
+};
+
+export function generateMap(rng, act = 1) {
   const rows = TUNING.mapRows;
   const cols = TUNING.mapCols;
   const nodes = new Map(); // key "row,col" -> node
@@ -35,7 +38,7 @@ export function generateMap(rng) {
     return nodes.get(k);
   };
 
-  // Walk several wandering paths from row 0 up to the last row.
+  // Walk wandering paths from row 0 to the top.
   const pathCount = rng.int(4, 5);
   for (let p = 0; p < pathCount; p += 1) {
     let col = rng.int(0, cols - 1);
@@ -48,18 +51,23 @@ export function generateMap(rng) {
     }
   }
 
-  // The boss sits alone above the final row; every last-row isle leads to it.
+  // Boss alone above the final row; every last-row isle leads to it.
   const boss = { id: 'boss', row: rows, col: 2, x: 0.5, y: 1, type: 'boss', next: [] };
   nodes.set('boss', boss);
   for (const node of nodes.values()) {
     if (node.row === rows - 1) node.next.push('boss');
   }
 
-  assignTypes(nodes, rows, rng);
-  return { nodes, rows, cols, bossId: 'boss' };
+  assignTypes(nodes, rows, rng, act);
+  const names = ACT_NAMES[act] || ACT_NAMES[1];
+  for (const node of nodes.values()) {
+    node.act = act;
+    node.name = node.type === 'boss' ? names.boss : names.isles[Math.min(names.isles.length - 1, Math.floor(node.row / 2))] + (node.col % 2 ? ' West' : ' East');
+  }
+  return { nodes, rows, cols, bossId: 'boss', act, chartName: names.chart, bossName: names.boss };
 }
 
-function assignTypes(nodes, rows, rng) {
+function assignTypes(nodes, rows, rng, act = 1) {
   const list = [...nodes.values()].filter((n) => n.type !== 'boss');
   for (const node of list) {
     if (node.row === 0) { node.type = 'battle'; continue; }
@@ -84,6 +92,13 @@ function assignTypes(nodes, rows, rng) {
   ensure('elite', 4, rows - 3);
   ensure('rest', 3, rows - 3);
   ensure('event', 1, rows - 2);
+  if (act >= 2) { // the deep chart offers a second shore
+    const rests = list.filter((n) => n.type === 'rest' && n.row < rows - 1);
+    if (rests.length < 2) {
+      const candidates = list.filter((n) => n.row >= 5 && n.row <= 8 && n.type === 'battle');
+      if (candidates.length > 0) rng.pick(candidates).type = 'rest';
+    }
+  }
 }
 
 // Nodes the sailor may move to next from `currentId` (null = run start).
