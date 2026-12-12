@@ -1,32 +1,28 @@
-// Combat: the turn-based heart of Tidebound. Pure state machine, no DOM.
-// Every action appends to state.events; render.js drains that queue to
-// animate hits, floaters, and shakes. The greedy auto-player at the bottom
-// drives node playtests and the screenshot staging.
-
-import { cardDef } from './cards.js';
+// Combat: pure turn-based state machine, no DOM. Actions append to
+// state.events for render.js to animate; the greedy auto-player below
+// drives playtests and screenshot staging.
+import { cardDef, effectiveCost } from './cards.js';
 import { ENEMIES, nextIntent, intentDamage, scaleHp, scaleDmg } from './enemies.js';
 import { relicHook } from './relics.js';
 import { TUNING } from './config.js';
-
 let enemyUid = 1;
-
-export function makeEnemy(id, row) {
+export function makeEnemy(id, row, hpMul = 1) {
   const def = ENEMIES[id];
   enemyUid += 1;
+  const hp = Math.round(scaleHp(def.hp, row) * hpMul);
   return {
     uid: enemyUid, id, name: def.name, art: def.art, hue: def.hue,
     elite: !!def.elite, boss: !!def.boss,
-    hp: scaleHp(def.hp, row), maxHp: scaleHp(def.hp, row),
+    hp, maxHp: hp,
     block: 0, str: 0, weak: 0, vuln: 0, poison: 0,
     step: 0, charged: false, intent: null, alive: true,
   };
 }
-
-export function createCombat({ deck, hp, maxHp, relics, enemyIds, row, rng }) {
+export function createCombat({ deck, hp, maxHp, relics, enemyIds, row, rng, mods = {} }) {
   const state = {
-    rng, row, relics: relics.slice(),
+    rng, row, relics: relics.slice(), mods,
     player: { hp, maxHp, block: 0, str: 0, weak: 0, vuln: 0, poison: 0 },
-    enemies: enemyIds.map((id) => makeEnemy(id, row)),
+    enemies: enemyIds.map((id) => makeEnemy(id, row, mods.hpMul || 1)),
     drawPile: rng.shuffled(deck),
     hand: [], discardPile: [], exhaustPile: [],
     energy: 0, maxEnergy: TUNING.baseEnergy,
@@ -38,37 +34,33 @@ export function createCombat({ deck, hp, maxHp, relics, enemyIds, row, rng }) {
     minEnergySeen: 99,
     deckSize: deck.length,
   };
-  // Relic openers.
   state.player.str += relicHook(relics, 'combatStartStr');
   const startPoison = relicHook(relics, 'combatStartPoisonAll');
+  const startWeak = relicHook(relics, 'combatStartWeakAll');
   for (const e of state.enemies) {
     e.poison += startPoison;
+    e.weak += startWeak;
     e.intent = pickIntent(state, e);
   }
   beginPlayerTurn(state, true);
   return state;
 }
-
 function pickIntent(state, enemy) {
   const def = ENEMIES[enemy.id];
   const intent = nextIntent(def, enemy.step, enemy, state.rng);
-  // Row scaling folds into attack numbers so the shown intent is the real hit.
   if (intent.kind === 'attack' || intent.kind === 'attackMulti' || intent.kind === 'slam') {
-    intent.n = scaleDmg(intent.n, state.row);
+    intent.n = scaleDmg(intent.n, state.row) + (state.mods.dmgBonus || 0);
   }
   return intent;
 }
-
 function emit(state, ev) {
   state.events.push(ev);
 }
-
 export function livingEnemies(state) {
   return state.enemies.filter((e) => e.alive);
 }
-
 function drawCards(state, n) {
-  for (let i = 0; i < n; i += 1) {
+  for (let i = 0; i < n && state.hand.length < 10; i += 1) {
     if (state.drawPile.length === 0) {
       if (state.discardPile.length === 0) return;
       state.drawPile = state.rng.shuffled(state.discardPile);
@@ -79,12 +71,10 @@ function drawCards(state, n) {
     emit(state, { t: 'draw' });
   }
 }
-
 function beginPlayerTurn(state, first = false) {
   const p = state.player;
   state.turn += 1;
   state.stats.turnsTaken = state.turn;
-  // Poison bites before anything else and ignores Block.
   if (p.poison > 0) {
     p.hp -= p.poison;
     emit(state, { t: 'poisonTick', who: 'player', amount: p.poison });
@@ -96,22 +86,21 @@ function beginPlayerTurn(state, first = false) {
   p.block += relicHook(state.relics, 'turnStartBlock');
   state.energy = state.maxEnergy + (first ? relicHook(state.relics, 'firstTurnEnergy') : 0);
   state.minEnergySeen = Math.min(state.minEnergySeen, state.energy);
-  // Powers trigger.
+  let powerDraw = 0;
   for (const pw of state.powers) {
     if (pw.power === 'stormheart') { p.str += pw.n; emit(state, { t: 'powerTick', power: pw.power }); }
     if (pw.power === 'tidepool') { p.block += pw.n; emit(state, { t: 'block', who: 'player', amount: pw.n }); }
+    if (pw.power === 'tidecaller') powerDraw += pw.n;
+    if (pw.power === 'ironlung') { const h = Math.min(pw.n, p.maxHp - p.hp); p.hp += h; emit(state, { t: 'heal', amount: h }); }
     if (pw.power === 'brineheart') {
       for (const e of livingEnemies(state)) { e.poison += pw.n; emit(state, { t: 'poison', uid: e.uid, amount: pw.n }); }
     }
   }
-  const drawN = TUNING.handSize + (first ? relicHook(state.relics, 'firstTurnDraw') : 0);
+  const drawN = TUNING.handSize + powerDraw + (first ? relicHook(state.relics, 'firstTurnDraw') : 0);
   drawCards(state, drawN);
   state.phase = 'player';
   emit(state, { t: 'turn', who: 'player', turn: state.turn });
 }
-
-// Damage math: Strength adds, Weak cuts the attacker by a quarter,
-// Vulnerable makes the target take half again. Block soaks what it can.
 function strike(state, attacker, target, base) {
   let dmg = base + (attacker ? attacker.str : 0);
   if (attacker && attacker.weak > 0) dmg = Math.floor(dmg * 0.75);
@@ -123,11 +112,10 @@ function strike(state, attacker, target, base) {
   target.hp -= hpLoss;
   return { dmg, blocked, hpLoss };
 }
-
 function damageEnemy(state, enemy, base, isAttackCard) {
-  let bonus = 0;
+  let bonus = isAttackCard ? relicHook(state.relics, 'attackBonus') : 0;
   if (isAttackCard && !state.firstAttackUsed) {
-    bonus = relicHook(state.relics, 'firstAttackBonus');
+    bonus += relicHook(state.relics, 'firstAttackBonus');
     state.firstAttackUsed = true;
   }
   const r = strike(state, state.player, enemy, base + bonus);
@@ -139,7 +127,6 @@ function damageEnemy(state, enemy, base, isAttackCard) {
     emit(state, { t: 'death', uid: enemy.uid });
   }
 }
-
 function damagePlayer(state, enemy, base) {
   const r = strike(state, enemy, state.player, base);
   emit(state, { t: 'playerHit', amount: r.dmg, blocked: r.blocked, hpLoss: r.hpLoss });
@@ -149,7 +136,11 @@ function damagePlayer(state, enemy, base) {
     emit(state, { t: 'defeat' });
   }
 }
-
+function discardOne(state, inst) {
+  const def = cardDef(inst);
+  if (def.onDiscard) for (const eff of def.onDiscard) applyEffect(state, eff, null, false);
+  state.discardPile.push(inst);
+}
 function applyEffect(state, eff, target, isAttackCard) {
   const p = state.player;
   switch (eff.k) {
@@ -161,6 +152,11 @@ function applyEffect(state, eff, target, isAttackCard) {
     case 'dmgAll':
       for (const e of livingEnemies(state)) damageEnemy(state, e, eff.n, isAttackCard);
       break;
+    case 'xDmg': {
+      const hits = state.xSpent || 0;
+      for (let i = 0; i < hits && target.alive; i += 1) damageEnemy(state, target, eff.n, isAttackCard);
+      break;
+    }
     case 'blockDmg':
       if (target.alive) damageEnemy(state, target, p.block, isAttackCard);
       break;
@@ -184,37 +180,41 @@ function applyEffect(state, eff, target, isAttackCard) {
       break;
     }
     case 'discardDraw': {
-      const count = state.hand.length;
-      state.discardPile.push(...state.hand);
+      const held = state.hand;
       state.hand = [];
-      emit(state, { t: 'discardAll', count });
-      drawCards(state, count + eff.n);
+      for (const c of held) discardOne(state, c);
+      emit(state, { t: 'discardAll', count: held.length });
+      drawCards(state, held.length + eff.n);
       break;
     }
-    case 'power':
+    case 'power': {
       state.powers.push({ power: eff.power, n: eff.n });
       emit(state, { t: 'power', power: eff.power });
+      const bonus = relicHook(state.relics, 'powerEnergy');
+      if (bonus > 0) { state.energy += bonus; emit(state, { t: 'energy', amount: bonus }); }
       break;
+    }
     default: break;
   }
 }
-
 export function canPlay(state, inst) {
-  return state.phase === 'player' && cardDef(inst).cost <= state.energy;
+  const def = cardDef(inst);
+  if (state.phase !== 'player' || def.unplayable) return false;
+  return def.xcost ? state.energy >= 1 : def.cost <= state.energy;
 }
-
 export function playCard(state, handIndex, targetUid) {
   if (state.phase !== 'player') return false;
   const inst = state.hand[handIndex];
   if (!inst) return false;
   const def = cardDef(inst);
-  if (def.cost > state.energy) return false;
+  if (!canPlay(state, inst)) return false;
   let target = null;
   if (def.target === 'enemy') {
     target = livingEnemies(state).find((e) => e.uid === targetUid) || livingEnemies(state)[0];
     if (!target) return false;
   }
-  state.energy -= def.cost;
+  state.xSpent = effectiveCost(def, state.energy);
+  state.energy -= state.xSpent;
   state.minEnergySeen = Math.min(state.minEnergySeen, state.energy);
   state.hand.splice(handIndex, 1);
   state.stats.cardsPlayed += 1;
@@ -228,7 +228,6 @@ export function playCard(state, handIndex, targetUid) {
   }
   return true;
 }
-
 function resolveIntent(state, enemy) {
   const intent = enemy.intent;
   const p = state.player;
@@ -248,7 +247,7 @@ function resolveIntent(state, enemy) {
       break;
     case 'summon': {
       if (livingEnemies(state).length < 4) {
-        const add = makeEnemy(intent.id, state.row);
+        const add = makeEnemy(intent.id, state.row, state.mods.hpMul || 1);
         add.intent = pickIntent(state, add);
         state.enemies.push(add);
         emit(state, { t: 'summon', uid: add.uid });
@@ -258,11 +257,16 @@ function resolveIntent(state, enemy) {
     default: break;
   }
 }
-
 export function endTurn(state) {
   if (state.phase !== 'player') return;
-  state.discardPile.push(...state.hand);
-  state.hand = [];
+  const kept = [];
+  for (const inst of state.hand) {
+    const def = cardDef(inst);
+    if (def.retain) kept.push(inst);
+    else if (def.ethereal) { state.exhaustPile.push(inst); emit(state, { t: 'ethereal', cardUid: inst.uid }); }
+    else discardOne(state, inst);
+  }
+  state.hand = kept;
   emit(state, { t: 'turn', who: 'enemy', turn: state.turn });
   const actors = livingEnemies(state).slice();
   for (const enemy of actors) {
@@ -284,7 +288,6 @@ export function endTurn(state) {
     enemy.step += 1;
     if (enemy.alive) enemy.intent = pickIntent(state, enemy);
   }
-  // Debuffs fade at the end of the enemy phase, for sailor and horrors alike.
   const p = state.player;
   if (p.weak > 0) p.weak -= 1;
   if (p.vuln > 0) p.vuln -= 1;
@@ -300,14 +303,10 @@ export function endTurn(state) {
   }
   beginPlayerTurn(state);
 }
-
-// Cards are conserved: piles always sum to the deck the combat started with.
 export function conservedCards(state) {
   return state.drawPile.length + state.hand.length + state.discardPile.length + state.exhaustPile.length;
 }
-
-// ---- the greedy auto-player (playtests + screenshot staging) ----
-
+// greedy auto-player (playtests + staging)
 function expectedDamage(state, def, target) {
   let total = 0;
   for (const eff of def.effects) {
@@ -318,13 +317,17 @@ function expectedDamage(state, def, target) {
       total += per * (eff.hits || 1);
     } else if (eff.k === 'dmgAll') {
       total += eff.n * livingEnemies(state).length;
+    } else if (eff.k === 'xDmg') {
+      let per = eff.n + state.player.str;
+      if (state.player.weak > 0) per = Math.floor(per * 0.75);
+      if (target && target.vuln > 0) per = Math.floor(per * 1.5);
+      total += per * state.energy;
     } else if (eff.k === 'blockDmg') {
       total += state.player.block;
     }
   }
   return total;
 }
-
 function scoreCard(state, def, target) {
   const incoming = livingEnemies(state).reduce((s, e) => s + intentDamage(e.intent, e.str), 0);
   const incomingAfterBlock = Math.max(0, incoming - state.player.block);
@@ -335,15 +338,16 @@ function scoreCard(state, def, target) {
       case 'draw': score += 42; break;
       case 'energy': score += 38; break;
       case 'discardDraw': score += 20; break;
-      case 'dmg': case 'dmgAll': case 'blockDmg': {
+      case 'dmg': case 'dmgAll': case 'blockDmg': case 'xDmg': {
         const dmg = expectedDamage(state, def, target);
         score += 26 + dmg;
         if (target && dmg >= target.hp + target.block) score += 120; // lethal
+        else if (eff.k === 'xDmg') score -= 14; // spend X last, after cheaper plays
         break;
       }
       case 'block': {
-        score += incomingAfterBlock > 0 ? 34 + Math.min(eff.n, incomingAfterBlock) : 4;
-        if (state.player.hp <= incomingAfterBlock + 4) score += 70; // survival first
+        score += incomingAfterBlock > 0 ? 40 + Math.min(eff.n, incomingAfterBlock) * 1.5 : 4;
+        if (state.player.hp <= incomingAfterBlock + 6) score += 90; // survival first
         break;
       }
       case 'vuln': case 'vulnAll': score += 24; break;
@@ -356,20 +360,16 @@ function scoreCard(state, def, target) {
   }
   return score;
 }
-
 function bestTarget(state, def) {
   const foes = livingEnemies(state);
   if (foes.length === 0) return null;
   if (def.target !== 'enemy') return foes[0];
-  // Focus the frailest horror; a vulnerable one melts fastest.
   return foes.slice().sort((a, b) => {
     const ea = a.hp + a.block - (a.vuln > 0 ? 6 : 0);
     const eb = b.hp + b.block - (b.vuln > 0 ? 6 : 0);
     return ea - eb;
   })[0];
 }
-
-// Plays one full player turn greedily, then ends it. Returns cards played.
 export function autoPlayTurn(state) {
   let played = 0;
   for (let guard = 0; guard < 40 && state.phase === 'player'; guard += 1) {
@@ -382,14 +382,13 @@ export function autoPlayTurn(state) {
       const score = scoreCard(state, def, target);
       if (!best || score > best.score) best = { i, score, target };
     }
-    if (!best || best.score < 12) break;
+    if (!best || best.score < 6) break;
     if (!playCard(state, best.i, best.target ? best.target.uid : null)) break;
     played += 1;
   }
   if (state.phase === 'player') endTurn(state);
   return played;
 }
-
 export function simulateCombat(state, maxTurns = 120) {
   let guard = 0;
   while (state.phase === 'player' && guard < maxTurns) {
