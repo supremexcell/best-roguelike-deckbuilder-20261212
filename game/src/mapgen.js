@@ -1,5 +1,5 @@
 // Chart generation: 12-row branching map; paths walked bottom-to-top so
-// every isle is reachable and the boss is always reachable.
+// the boss is always reachable.
 import{TUNING}from'./config.js';
 export const NODE_TYPES={battle:{label:'Battle',icon:'⚔'},elite:{label:'Elite',icon:'☠'},rest:{label:'Rest',icon:'✚'},shop:{label:'Shop',icon:'$'},event:{label:'Event',icon:'?'},treasure:{label:'Treasure',icon:'◆'},boss:{label:'Boss',icon:'🔔'}};
 export const ACT_NAMES={
@@ -45,16 +45,13 @@ node.type=rng.weighted([{value:'battle',weight:52},{value:'event',weight:14},{va
 }
 const ensure=(type,rowMin,rowMax)=>{
 if(list.some((n)=>n.type===type))return;
-const candidates=list.filter((n)=>n.row>=rowMin&&n.row<=rowMax&&n.type==='battle');
-if(candidates.length>0)rng.pick(candidates).type=type;
+const c=list.filter((n)=>n.row>=rowMin&&n.row<=rowMax&&n.type==='battle');
+if(c.length>0)rng.pick(c).type=type;
 };
 ensure('shop',2,rows-3);ensure('treasure',3,rows-3);ensure('elite',4,rows-3);ensure('rest',3,rows-3);ensure('event',1,rows-2);
-if(act>=2){
-const rests=list.filter((n)=>n.type==='rest'&&n.row<rows-1);
-if(rests.length<2){
-const candidates=list.filter((n)=>n.row>=5&&n.row<=8&&n.type==='battle');
-if(candidates.length>0)rng.pick(candidates).type='rest';
-}
+if(act>=2&&list.filter((n)=>n.type==='rest'&&n.row<rows-1).length<2){
+const c=list.filter((n)=>n.row>=5&&n.row<=8&&n.type==='battle');
+if(c.length>0)rng.pick(c).type='rest';
 }
 }
 export function reachableFrom(map,currentId){
