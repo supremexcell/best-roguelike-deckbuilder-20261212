@@ -1,5 +1,5 @@
-// Horrors: stats and intent patterns (attack, attackMulti, block, buff,
-// debuff, summon, charge, slam). Elites roll one modifier (ELITE_MODS).
+// Horrors: stats + intent patterns (aN attack, mNxH multi, bN block,
+// uN buff, dwNvN debuff, s:id summon). Bosses use phase functions.
 export const ELITE_MODS={
 armored:{name:'ARMORED',desc:'takes 2 less damage from every hit'},
 frenzied:{name:'FRENZIED',desc:'deals +2 damage'},
@@ -7,30 +7,44 @@ thorny:{name:'THORNY',desc:'reflects 3 damage when hit'},
 regenerating:{name:'REGENERATING',desc:'heals 4 HP each turn'},
 swift:{name:'SWIFT',desc:'acts first, starts with 3 Block'},
 };
+function pat(s){
+return s.split(',').map((t)=>{
+let m;
+if((m=t.match(/^a(\d+)$/)))return{kind:'attack',n:+m[1]};
+if((m=t.match(/^m(\d+)x(\d+)$/)))return{kind:'attackMulti',n:+m[1],hits:+m[2]};
+if((m=t.match(/^b(\d+)$/)))return{kind:'block',n:+m[1]};
+if((m=t.match(/^u(\d+)$/)))return{kind:'buff',str:+m[1]};
+if((m=t.match(/^s:(\w+)$/)))return{kind:'summon',id:m[1]};
+const d={kind:'debuff'};const w=t.match(/w(\d+)/);const v=t.match(/v(\d+)/);
+if(w)d.weak=+w[1];if(v)d.vuln=+v[1];
+return d;
+});
+}
+const E=(name,hp,art,hue,p,flags={})=>({name,hp,art,hue,pattern:p?pat(p):[],...flags});
 export const ENEMIES={
-minnow:{name:'Grave Minnow',hp:11,art:'minnow',hue:'#7fd4c1',pattern:[{kind:'attack',n:4},{kind:'attack',n:5}]},
-gullfiend:{name:'Gullfiend',hp:23,art:'gull',hue:'#e8f4ff',pattern:[{kind:'attack',n:6},{kind:'attackMulti',n:3,hits:2},{kind:'block',n:6}]},
-barnaclebrute:{name:'Barnacle Brute',hp:40,art:'brute',hue:'#c9a86a',pattern:[{kind:'block',n:9},{kind:'attack',n:13},{kind:'attack',n:8}]},
-siren:{name:'Drowned Siren',hp:27,art:'siren',hue:'#7ec8e3',pattern:[{kind:'debuff',weak:1},{kind:'attack',n:7},{kind:'debuff',vuln:1},{kind:'attack',n:9}]},
-eelhound:{name:'Eel Hound',hp:21,art:'eel',hue:'#a8e063',pattern:[{kind:'attackMulti',n:2,hits:3},{kind:'buff',str:1},{kind:'attack',n:6}]},
-tidewraith:{name:'Tide Wraith',hp:31,art:'wraith',hue:'#b8a9e8',pattern:[{kind:'attack',n:9},{kind:'block',n:7},{kind:'attack',n:12}]},
-crabrevenant:{name:'Crab Revenant',hp:46,art:'crab',hue:'#ff8c69',pattern:[{kind:'attack',n:10},{kind:'block',n:10},{kind:'attackMulti',n:4,hits:2}]},
-lanternlurker:{name:'Lantern Lurker',hp:25,art:'lurker',hue:'#ffd93d',pattern:[{kind:'summon',id:'minnow'},{kind:'attack',n:8},{kind:'attack',n:6}]},
-stormcaptain:{name:'The Storm Captain',hp:60,art:'captain',hue:'#ff6b5e',elite:true,pattern:[{kind:'attack',n:14},{kind:'buff',str:2},{kind:'attackMulti',n:5,hits:3},{kind:'block',n:12}]},
-reefmother:{name:'Reef Mother',hp:52,art:'mother',hue:'#e86a92',elite:true,pattern:[{kind:'summon',id:'minnow'},{kind:'attack',n:11},{kind:'debuff',vuln:2},{kind:'attack',n:16}]},
-drownedbell:{name:'The Drowned Bell',hp:118,art:'bell',hue:'#d4af37',boss:true,pattern:[]},
-glassjelly:{name:'Glass Jelly',hp:26,art:'jelly',hue:'#a5e8ff',pattern:[{kind:'attack',n:8},{kind:'debuff',vuln:1},{kind:'attackMulti',n:3,hits:3}]},
-rustknight:{name:'Rust Knight',hp:46,art:'knight',hue:'#e07a4a',pattern:[{kind:'block',n:12},{kind:'attack',n:12},{kind:'buff',str:2}]},
-echoeater:{name:'Echo Eater',hp:34,art:'wraith',hue:'#8fd0ff',pattern:[{kind:'debuff',weak:1,vuln:1},{kind:'attack',n:9},{kind:'summon',id:'glassjelly'}]},
-stormroc:{name:'Storm Roc',hp:40,art:'gull',hue:'#c9b8ff',pattern:[{kind:'attackMulti',n:3,hits:2},{kind:'attack',n:11},{kind:'block',n:8}]},
-abyssalherald:{name:'The Abyssal Herald',hp:72,art:'captain',hue:'#7ec8e3',elite:true,pattern:[{kind:'summon',id:'glassjelly'},{kind:'attack',n:15},{kind:'debuff',weak:1,vuln:1},{kind:'attackMulti',n:5,hits:3}]},
-sunkencoir:{name:'The Sunken Choir',hp:94,art:'choir',hue:'#b8a9e8',boss:true,boss2:true,pattern:[]},
-bellwraith:{name:'Bellwraith',hp:38,art:'bellwraith',hue:'#ffd93d',pattern:[{kind:'attack',n:10},{kind:'debuff',vuln:1},{kind:'attackMulti',n:4,hits:2}]},
-stormhound:{name:'Storm Hound',hp:30,art:'stormhound',hue:'#8fd0ff',pattern:[{kind:'attackMulti',n:3,hits:3},{kind:'buff',str:1},{kind:'attack',n:9}]},
-gildedknight:{name:'Gilded Knight',hp:50,art:'gilded',hue:'#ffc53d',pattern:[{kind:'block',n:14},{kind:'attack',n:14},{kind:'buff',str:2}]},
-hexsiren:{name:'Hex Siren',hp:34,art:'hexsiren',hue:'#6fe08a',pattern:[{kind:'debuff',weak:1,vuln:1},{kind:'attack',n:10},{kind:'summon',id:'bellwraith'}]},
-bellkeeper:{name:'The Bellkeeper',hp:84,art:'captain',hue:'#ffc53d',elite:true,pattern:[{kind:'summon',id:'bellwraith'},{kind:'attack',n:16},{kind:'debuff',weak:1,vuln:1},{kind:'attackMulti',n:5,hits:3}]},
-firstbell:{name:'The First Bell',hp:110,art:'firstbell',hue:'#ffe9a3',boss:true,boss3:true,pattern:[]},
+minnow:E('Grave Minnow',11,'minnow','#7fd4c1','a4,a5'),
+gullfiend:E('Gullfiend',23,'gull','#e8f4ff','a6,m3x2,b6'),
+barnaclebrute:E('Barnacle Brute',40,'brute','#c9a86a','b9,a13,a8'),
+siren:E('Drowned Siren',27,'siren','#7ec8e3','dw1,a7,dv1,a9'),
+eelhound:E('Eel Hound',21,'eel','#a8e063','m2x3,u1,a6'),
+tidewraith:E('Tide Wraith',31,'wraith','#b8a9e8','a9,b7,a12'),
+crabrevenant:E('Crab Revenant',46,'crab','#ff8c69','a10,b10,m4x2'),
+lanternlurker:E('Lantern Lurker',25,'lurker','#ffd93d','s:minnow,a8,a6'),
+stormcaptain:E('The Storm Captain',60,'captain','#ff6b5e','a14,u2,m5x3,b12',{elite:true}),
+reefmother:E('Reef Mother',52,'mother','#e86a92','s:minnow,a11,dv2,a16',{elite:true}),
+drownedbell:E('The Drowned Bell',118,'bell','#d4af37','',{boss:true}),
+glassjelly:E('Glass Jelly',26,'jelly','#a5e8ff','a8,dv1,m3x3'),
+rustknight:E('Rust Knight',46,'knight','#e07a4a','b12,a12,u2'),
+echoeater:E('Echo Eater',34,'wraith','#8fd0ff','dw1v1,a9,s:glassjelly'),
+stormroc:E('Storm Roc',40,'gull','#c9b8ff','m3x2,a11,b8'),
+abyssalherald:E('The Abyssal Herald',72,'captain','#7ec8e3','s:glassjelly,a15,dw1v1,m5x3',{elite:true}),
+sunkencoir:E('The Sunken Choir',94,'choir','#b8a9e8','',{boss:true,boss2:true}),
+bellwraith:E('Bellwraith',38,'bellwraith','#ffd93d','a10,dv1,m4x2'),
+stormhound:E('Storm Hound',30,'stormhound','#8fd0ff','m3x3,u1,a9'),
+gildedknight:E('Gilded Knight',50,'gilded','#ffc53d','b14,a14,u2'),
+hexsiren:E('Hex Siren',34,'hexsiren','#6fe08a','dw1v1,a10,s:bellwraith'),
+bellkeeper:E('The Bellkeeper',84,'captain','#ffc53d','s:bellwraith,a16,dw1v1,m5x3',{elite:true}),
+firstbell:E('The First Bell',110,'firstbell','#ffe9a3','',{boss:true,boss3:true}),
 };
 export function scaleHp(b,row){return Math.round(b*(1+row*0.03));}
 export function scaleDmg(n,row){return n+Math.floor(row/6);}
@@ -40,9 +54,11 @@ if(def.boss2)return choirIntent(enemy);
 if(def.boss)return bossIntent(enemy);
 return{...def.pattern[step%def.pattern.length]};
 }
+const PHASE4=[{kind:'charge'},{kind:'attack',n:20},{kind:'attackMulti',n:6,hits:3}];
 function bossIntent(e){
 const f=e.hp/e.maxHp;
 if(e.charged)return{kind:'slam',n:28};
+if(e.phaseBonus&&f<=0.2)return PHASE4[e.step%3];
 if(f<=0.34)return[{kind:'charge'},{kind:'attack',n:16},{kind:'debuff',weak:1,vuln:1}][e.step%3];
 if(f<=0.67)return[{kind:'summon',id:'minnow'},{kind:'attack',n:15},{kind:'debuff',vuln:1},{kind:'attackMulti',n:4,hits:3}][e.step%4];
 return[{kind:'debuff',weak:1,vuln:1},{kind:'attack',n:12},{kind:'block',n:10},{kind:'attack',n:14}][e.step%4];
@@ -50,14 +66,15 @@ return[{kind:'debuff',weak:1,vuln:1},{kind:'attack',n:12},{kind:'block',n:10},{k
 function choirIntent(e){
 const f=e.hp/e.maxHp;
 if(e.charged)return{kind:'slam',n:26};
+if(e.phaseBonus&&f<=0.2)return PHASE4[e.step%3];
 if(f<=0.34)return[{kind:'charge'},{kind:'attack',n:17},{kind:'debuff',weak:2,vuln:1}][e.step%3];
 if(f<=0.67)return[{kind:'charge'},{kind:'attack',n:17},{kind:'buff',str:2},{kind:'attackMulti',n:5,hits:3}][e.step%4];
 return[{kind:'summon',id:'glassjelly'},{kind:'attack',n:14},{kind:'debuff',weak:1,vuln:1},{kind:'attackMulti',n:4,hits:3}][e.step%4];
 }
-// The First Bell: tolling, storm rising, the final peal.
 function firstBellIntent(e){
 const f=e.hp/e.maxHp;
 if(e.charged)return{kind:'slam',n:30};
+if(e.phaseBonus&&f<=0.2)return PHASE4[e.step%3];
 if(f<=0.34)return[{kind:'charge'},{kind:'attack',n:18},{kind:'debuff',weak:2,vuln:1},{kind:'attackMulti',n:5,hits:3}][e.step%4];
 if(f<=0.67)return[{kind:'summon',id:'bellwraith'},{kind:'charge'},{kind:'attack',n:16},{kind:'attackMulti',n:5,hits:3}][e.step%4];
 return[{kind:'debuff',weak:1,vuln:1},{kind:'attack',n:13},{kind:'block',n:12},{kind:'attack',n:15}][e.step%4];
@@ -65,6 +82,7 @@ return[{kind:'debuff',weak:1,vuln:1},{kind:'attack',n:13},{kind:'block',n:12},{k
 export function bossPhase(e){
 if(!e.boss)return'';
 const f=e.hp/e.maxHp;
+if(e.phaseBonus&&f<=0.2)return'Phase IV — The Last Peal';
 if(e.id==='firstbell')return f>0.67?'Phase I — Tolling':f>0.34?'Phase II — Storm Rising':'Phase III — The Final Peal';
 if(e.id==='sunkencoir')return f>0.67?'Movement I — Harmony':f>0.34?'Movement II — Dissonance':'Movement III — Final Chorus';
 return f>0.67?'Phase I — Tolling':f>0.34?'Phase II — Summoning':'Phase III — The Great Slam';
@@ -82,18 +100,8 @@ case'slam':return`SLAM ${it.n+s}`;
 default:return'UNKNOWN';
 }
 }
-export function intentIcon(it){
-switch(it.kind){
-case'attack':case'attackMulti':return'⚔';
-case'block':return'⛨';
-case'buff':return'⬆';
-case'debuff':return'☠';
-case'summon':return'✦';
-case'charge':return'⚠';
-case'slam':return'💥';
-default:return'?';
-}
-}
+const ICONS={attack:'⚔',attackMulti:'⚔',block:'⛨',buff:'⬆',debuff:'☠',summon:'✦',charge:'⚠',slam:'💥'};
+export function intentIcon(it){return ICONS[it.kind]||'?';}
 export function intentDamage(it,s=0){
 if(!it)return 0;
 if(it.kind==='attack'||it.kind==='slam')return it.n+s;
