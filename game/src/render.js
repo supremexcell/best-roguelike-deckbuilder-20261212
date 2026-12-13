@@ -1,112 +1,120 @@
 // Rendering: DOM for every screen; all art is inline SVG drawn here.
-import{cardDef,cardName,CARDS,CLASSES}from'./cards.js';
+import{cardDef,cardName,CARDS,CLASSES,PLAYABLE,compendiumEntries}from'./cards.js';
 import{intentLabel,intentIcon,bossPhase,ELITE_MODS}from'./enemies.js';
 import{NODE_TYPES,reachableFrom}from'./mapgen.js';
 import{RELICS}from'./relics.js';
 import{TUNING}from'./config.js';
 import{costOf}from'./combat.js';
+const P=(d,f,o='')=>`<path d="${d}" fill="${f}"${o}/>`;
+const C=(x,y,r,f,o='')=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"${o}/>`;
+const EL=(x,y,rx,ry,f,o='')=>`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${f}"${o}/>`;
+const S=(d,st,w,o='')=>`<path d="${d}" stroke="${st}" stroke-width="${w}" fill="none"${o}/>`;
+const R=(x,y,w,h,f,o='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"${o}/>`;
 function portraitSvg(art,hue){
-const dark='#0a1626';
-const body={
-sailor:`<path d="M80 14 L124 60 L112 142 L48 142 L36 60 Z" fill="${hue}"/><path d="M48 142 L112 142 L104 118 L56 118 Z" fill="${dark}" opacity="0.35"/><circle cx="80" cy="50" r="18" fill="#f2d492"/><path d="M48 42 Q80 16 112 42 L102 26 Q80 10 58 26 Z" fill="${dark}"/><path d="M62 70 L98 70 L92 84 L68 84 Z" fill="#ff6b5e"/><circle cx="122" cy="98" r="17" fill="#ffc53d" opacity="0.3"/><rect x="114" y="86" width="17" height="24" rx="3" fill="#ffc53d"/><circle cx="122" cy="98" r="5" fill="#fff3c4"/><path d="M112 92 L100 84" stroke="${hue}" stroke-width="9" stroke-linecap="round"/>`,
-witch:`<path d="M80 8 L118 58 L104 142 L56 142 L42 58 Z" fill="${hue}"/><path d="M38 58 L80 16 L122 58 Q80 44 38 58 Z" fill="${dark}"/><circle cx="80" cy="66" r="16" fill="#d9f0c9"/><circle cx="74" cy="64" r="3" fill="${dark}"/><circle cx="86" cy="64" r="3" fill="${dark}"/><path d="M74 76 Q80 80 86 76" stroke="${dark}" stroke-width="3" fill="none"/><circle cx="80" cy="40" r="6" fill="#6fe08a"/><path d="M56 142 L104 142 L98 116 L62 116 Z" fill="${dark}" opacity="0.35"/><path d="M104 100 L124 84" stroke="${hue}" stroke-width="8" stroke-linecap="round"/><circle cx="128" cy="80" r="7" fill="#6fe08a"/>`,
-ironcap:`<path d="M44 142 L52 86 L108 86 L116 142 Z" fill="#7a4a21"/><circle cx="80" cy="58" r="19" fill="#e8c39a"/><path d="M48 48 Q80 22 112 48 L104 32 Q80 20 56 32 Z" fill="#5a6b7a"/><circle cx="80" cy="32" r="6" fill="#ffc53d"/><circle cx="73" cy="56" r="3.5" fill="${dark}"/><circle cx="87" cy="56" r="3.5" fill="${dark}"/><path d="M72 70 L88 70" stroke="${dark}" stroke-width="3"/><path d="M52 98 L108 98" stroke="#ffc53d" stroke-width="5"/><path d="M110 96 L128 78" stroke="#5a6b7a" stroke-width="8" stroke-linecap="round"/>`,
-gull:`<ellipse cx="80" cy="92" rx="42" ry="34" fill="${hue}"/><path d="M40 84 Q10 58 6 34 Q34 40 52 66 Z" fill="${hue}"/><path d="M120 84 Q150 58 154 34 Q126 40 108 66 Z" fill="${hue}"/><circle cx="80" cy="52" r="20" fill="${hue}"/><path d="M80 62 L66 86 L94 86 Z" fill="#ff9f43"/><circle cx="72" cy="48" r="4" fill="${dark}"/><circle cx="88" cy="48" r="4" fill="${dark}"/>`,
-brute:`<path d="M30 140 L36 70 Q80 30 124 70 L130 140 Z" fill="${hue}"/><circle cx="58" cy="66" r="10" fill="#8a6d3b"/><circle cx="100" cy="58" r="8" fill="#8a6d3b"/><circle cx="82" cy="84" r="7" fill="#8a6d3b"/><circle cx="66" cy="102" r="5" fill="${dark}"/><circle cx="94" cy="102" r="5" fill="${dark}"/><path d="M62 122 Q80 112 98 122" stroke="${dark}" stroke-width="5" fill="none"/><path d="M28 96 L8 118 M132 96 L152 118" stroke="${hue}" stroke-width="12" stroke-linecap="round"/>`,
-siren:`<path d="M80 24 Q116 44 110 92 Q128 120 104 142 Q92 118 80 128 Q68 118 56 142 Q32 120 50 92 Q44 44 80 24 Z" fill="${hue}"/><circle cx="80" cy="56" r="16" fill="#eaf7ff"/><path d="M62 40 Q80 26 98 40 Q90 30 80 32 Q70 30 62 40" fill="${dark}"/><circle cx="74" cy="54" r="3" fill="${dark}"/><circle cx="86" cy="54" r="3" fill="${dark}"/><path d="M72 68 Q80 74 88 68" stroke="${dark}" stroke-width="3" fill="none"/>`,
-eel:`<path d="M30 130 Q30 70 80 66 Q130 62 126 34" stroke="${hue}" stroke-width="26" fill="none" stroke-linecap="round"/><circle cx="126" cy="32" r="17" fill="${hue}"/><circle cx="121" cy="28" r="4" fill="${dark}"/><path d="M116 42 L124 50 L132 42" stroke="#fff" stroke-width="3" fill="none"/><path d="M44 96 L30 84 M58 76 L46 62" stroke="${hue}" stroke-width="7" stroke-linecap="round"/>`,
-wraith:`<path d="M80 16 Q122 30 118 84 L126 140 L104 124 L88 142 L72 124 L56 142 L40 124 L34 140 L42 84 Q38 30 80 16 Z" fill="${hue}" opacity="0.92"/><ellipse cx="66" cy="66" rx="7" ry="11" fill="${dark}"/><ellipse cx="94" cy="66" rx="7" ry="11" fill="${dark}"/><ellipse cx="80" cy="92" rx="8" ry="13" fill="${dark}"/>`,
-crab:`<ellipse cx="80" cy="98" rx="46" ry="30" fill="${hue}"/><circle cx="34" cy="58" r="19" fill="${hue}"/><circle cx="126" cy="58" r="19" fill="${hue}"/><path d="M34 44 L26 28 M126 44 L134 28" stroke="${hue}" stroke-width="9" stroke-linecap="round"/><path d="M48 78 L62 60 M112 78 L98 60" stroke="${dark}" stroke-width="5"/><circle cx="68" cy="92" r="5" fill="${dark}"/><circle cx="92" cy="92" r="5" fill="${dark}"/><path d="M40 122 L22 138 M60 128 L50 144 M120 122 L138 138 M100 128 L110 144" stroke="${hue}" stroke-width="7" stroke-linecap="round"/>`,
-lurker:`<ellipse cx="76" cy="96" rx="48" ry="36" fill="${hue}"/><path d="M116 96 L148 70 L148 122 Z" fill="${hue}"/><path d="M66 62 Q60 30 92 22" stroke="${dark}" stroke-width="5" fill="none"/><circle cx="96" cy="22" r="10" fill="#fff3c4"/><circle cx="96" cy="22" r="16" fill="#ffc53d" opacity="0.35"/><path d="M34 104 L46 96 L52 106 L60 96 L66 106" stroke="#fff" stroke-width="3" fill="none"/><circle cx="58" cy="84" r="5" fill="${dark}"/>`,
-captain:`<path d="M44 140 L52 84 L108 84 L116 140 Z" fill="#3a2b4f"/><circle cx="80" cy="58" r="20" fill="#e8dcc3"/><path d="M46 46 Q80 20 114 46 L106 34 Q80 22 54 34 Z" fill="${dark}"/><circle cx="80" cy="30" r="7" fill="${hue}"/><circle cx="72" cy="56" r="4" fill="${dark}"/><circle cx="88" cy="56" r="4" fill="${dark}"/><path d="M68 72 L92 72 M74 72 L74 80 M82 72 L82 80 M90 72 L90 80" stroke="${dark}" stroke-width="3"/><path d="M52 96 L108 96" stroke="${hue}" stroke-width="6"/>`,
-mother:`<ellipse cx="80" cy="78" rx="44" ry="38" fill="${hue}"/><path d="M44 106 Q30 130 18 126 M62 112 Q56 138 44 140 M98 112 Q104 138 116 140 M116 106 Q130 130 142 126" stroke="${hue}" stroke-width="10" fill="none" stroke-linecap="round"/><circle cx="64" cy="70" r="6" fill="${dark}"/><circle cx="96" cy="70" r="6" fill="${dark}"/><path d="M64 92 Q80 102 96 92" stroke="${dark}" stroke-width="4" fill="none"/><circle cx="80" cy="52" r="7" fill="#ffd93d"/>`,
-bell:`<path d="M80 14 L80 30 M58 30 Q80 20 102 30 L108 96 Q112 116 128 122 L32 122 Q48 116 52 96 Z" fill="${hue}"/><rect x="28" y="122" width="104" height="10" rx="4" fill="#9a7b24"/><circle cx="80" cy="140" r="9" fill="#9a7b24"/><path d="M66 44 L76 66 L68 84 M96 50 L88 72" stroke="${dark}" stroke-width="3" fill="none" opacity="0.55"/><circle cx="80" cy="78" r="11" fill="${dark}"/><circle cx="80" cy="78" r="5" fill="#ff4757"/>`,
-minnow:`<path d="M20 80 Q60 44 108 80 Q60 116 20 80 Z" fill="${hue}"/><path d="M108 80 L140 56 L140 104 Z" fill="${hue}"/><circle cx="44" cy="74" r="5" fill="${dark}"/><path d="M30 90 L42 84 L48 92" stroke="#fff" stroke-width="3" fill="none"/>`,
-jelly:`<path d="M36 78 Q36 30 80 28 Q124 30 124 78 Q108 66 96 78 Q84 90 72 78 Q58 66 44 78 Q40 84 36 78 Z" fill="${hue}" opacity="0.85"/><path d="M52 84 Q48 112 54 134 M80 88 Q80 116 76 140 M108 84 Q112 112 106 134" stroke="${hue}" stroke-width="7" fill="none" stroke-linecap="round"/><circle cx="66" cy="56" r="5" fill="${dark}"/><circle cx="94" cy="56" r="5" fill="${dark}"/><circle cx="80" cy="44" r="6" fill="#fff" opacity="0.6"/>`,
-knight:`<path d="M52 142 L56 84 L104 84 L108 142 Z" fill="#5a4632"/><path d="M58 84 L58 44 Q80 26 102 44 L102 84 Z" fill="${hue}"/><path d="M58 62 L102 62" stroke="${dark}" stroke-width="6"/><circle cx="70" cy="52" r="4" fill="${dark}"/><circle cx="90" cy="52" r="4" fill="${dark}"/><path d="M80 26 L80 12 M68 16 Q80 6 92 16" stroke="${hue}" stroke-width="6" fill="none"/><path d="M118 60 L128 118 M112 74 L134 74" stroke="#c9d6df" stroke-width="7" stroke-linecap="round"/><circle cx="80" cy="106" r="9" fill="#8a6d3b"/>`,
-choir:`<path d="M30 108 Q30 62 52 54 Q74 62 74 108 Z M86 108 Q86 62 108 54 Q130 62 130 108 Z M58 92 Q58 40 80 32 Q102 40 102 92 Z" fill="${hue}"/><rect x="24" y="108" width="112" height="9" rx="4" fill="#5a4a8a"/><circle cx="52" cy="84" r="5" fill="${dark}"/><circle cx="108" cy="84" r="5" fill="${dark}"/><circle cx="80" cy="64" r="7" fill="${dark}"/><circle cx="80" cy="64" r="3" fill="#ff4757"/><path d="M40 126 Q52 118 64 126 M96 126 Q108 118 120 126" stroke="#fff" stroke-width="3" fill="none" opacity="0.7"/>`,
-bellwraith:`<path d="M80 14 Q120 28 116 80 L124 138 L102 122 L88 140 L72 122 L56 140 L42 122 L36 138 L44 80 Q40 28 80 14 Z" fill="${hue}" opacity="0.92"/><ellipse cx="66" cy="62" rx="6" ry="10" fill="${dark}"/><ellipse cx="94" cy="62" rx="6" ry="10" fill="${dark}"/><path d="M58 36 Q80 26 102 36 L100 48 Q80 40 60 48 Z" fill="#9a7b24"/><circle cx="80" cy="88" r="7" fill="${dark}"/>`,
-stormhound:`<path d="M36 110 Q44 64 84 58 Q120 54 126 82 L142 90 L130 104 Q104 118 76 112 Q48 120 36 110 Z" fill="${hue}"/><circle cx="112" cy="82" r="4.5" fill="${dark}"/><path d="M64 60 L56 34 M92 56 L92 30" stroke="${hue}" stroke-width="8" stroke-linecap="round"/><path d="M52 118 L46 140 M104 116 L110 140" stroke="${hue}" stroke-width="8" stroke-linecap="round"/><path d="M120 96 L128 104 L120 108" stroke="#fff" stroke-width="3" fill="none"/>`,
-gilded:`<path d="M52 142 L56 84 L104 84 L108 142 Z" fill="#8a6d1f"/><path d="M58 84 L58 44 Q80 26 102 44 L102 84 Z" fill="${hue}"/><path d="M58 62 L102 62" stroke="${dark}" stroke-width="6"/><circle cx="70" cy="52" r="4" fill="${dark}"/><circle cx="90" cy="52" r="4" fill="${dark}"/><path d="M80 26 L80 10 M66 14 Q80 4 94 14" stroke="${hue}" stroke-width="6" fill="none"/><circle cx="80" cy="104" r="10" fill="#ffe9a3"/><path d="M118 58 L130 120 M110 72 L136 72" stroke="#ffe9a3" stroke-width="7" stroke-linecap="round"/>`,
-hexsiren:`<path d="M80 24 Q116 44 110 92 Q128 120 104 142 Q92 118 80 128 Q68 118 56 142 Q32 120 50 92 Q44 44 80 24 Z" fill="${hue}"/><circle cx="80" cy="56" r="16" fill="#eaffea"/><path d="M58 38 Q80 22 102 38 Q92 28 80 30 Q68 28 58 38" fill="${dark}"/><circle cx="74" cy="54" r="3" fill="${dark}"/><circle cx="86" cy="54" r="3" fill="${dark}"/><ellipse cx="80" cy="68" rx="5" ry="7" fill="${dark}"/><circle cx="60" cy="96" r="5" fill="#6fe08a"/><circle cx="100" cy="104" r="4" fill="#6fe08a"/>`,
-firstbell:`<path d="M80 8 L80 26 M52 26 Q80 14 108 26 L116 98 Q120 120 138 128 L22 128 Q40 120 44 98 Z" fill="${hue}"/><rect x="18" y="128" width="124" height="11" rx="4" fill="#9a7b24"/><circle cx="80" cy="146" r="10" fill="#9a7b24"/><circle cx="80" cy="14" r="8" fill="#d4af37"/><path d="M62 46 L74 70 L64 90 M100 52 L90 76" stroke="${dark}" stroke-width="3" fill="none" opacity="0.5"/><circle cx="68" cy="64" r="4" fill="${dark}"/><circle cx="92" cy="64" r="4" fill="${dark}"/><circle cx="80" cy="96" r="12" fill="${dark}"/><circle cx="80" cy="96" r="5" fill="#ff4757"/><path d="M28 70 Q16 88 24 106 M132 70 Q144 88 136 106" stroke="${hue}" stroke-width="5" fill="none"/>`,
+const d='#0a1626';
+const B={
+sailor:P('M80 14L124 60L112 142L48 142L36 60Z',hue)+P('M48 142L112 142L104 118L56 118Z',d,' opacity=".35"')+C(80,50,18,'#f2d492')+P('M48 42Q80 16 112 42L102 26Q80 10 58 26Z',d)+P('M62 70L98 70L92 84L68 84Z','#ff6b5e')+C(122,98,17,'#ffc53d',' opacity=".3"')+R(114,86,17,24,'#ffc53d',' rx="3"')+C(122,98,5,'#fff3c4')+S('M112 92L100 84',hue,9,' stroke-linecap="round"'),
+witch:P('M80 8L118 58L104 142L56 142L42 58Z',hue)+P('M38 58L80 16L122 58Q80 44 38 58Z',d)+C(80,66,16,'#d9f0c9')+C(74,64,3,d)+C(86,64,3,d)+S('M74 76Q80 80 86 76',d,3)+C(80,40,6,'#6fe08a')+P('M56 142L104 142L98 116L62 116Z',d,' opacity=".35"')+S('M104 100L124 84',hue,8,' stroke-linecap="round"')+C(128,80,7,'#6fe08a'),
+ironcap:P('M44 142L52 86L108 86L116 142Z','#7a4a21')+C(80,58,19,'#e8c39a')+P('M48 48Q80 22 112 48L104 32Q80 20 56 32Z','#5a6b7a')+C(80,32,6,'#ffc53d')+C(73,56,3.5,d)+C(87,56,3.5,d)+S('M72 70L88 70',d,3)+S('M52 98L108 98','#ffc53d',5)+S('M110 96L128 78','#5a6b7a',8,' stroke-linecap="round"'),
+diver:P('M52 142L62 88L98 88L108 142Z',hue)+P('M62 88L24 66Q44 52 66 66Z','#dff4ff')+P('M98 88L136 66Q116 52 94 66Z','#dff4ff')+C(80,58,18,'#f2d492')+P('M56 52Q80 34 104 52L100 62Q80 50 60 62Z',d)+R(62,52,15,11,'#8fd0ff',' rx="4"')+R(83,52,15,11,'#8fd0ff',' rx="4"')+S('M72 74Q80 79 88 74',d,3)+P('M64 84L96 84L92 96L68 96Z','#ff6b5e')+S('M104 104L126 88',hue,8,' stroke-linecap="round"')+S('M126 88L134 78M126 88L118 76','#dff4ff',4,' stroke-linecap="round"'),
+gull:EL(80,92,42,34,hue)+P('M40 84Q10 58 6 34Q34 40 52 66Z',hue)+P('M120 84Q150 58 154 34Q126 40 108 66Z',hue)+C(80,52,20,hue)+P('M80 62L66 86L94 86Z','#ff9f43')+C(72,48,4,d)+C(88,48,4,d),
+brute:P('M30 140L36 70Q80 30 124 70L130 140Z',hue)+C(58,66,10,'#8a6d3b')+C(100,58,8,'#8a6d3b')+C(82,84,7,'#8a6d3b')+C(66,102,5,d)+C(94,102,5,d)+S('M62 122Q80 112 98 122',d,5)+S('M28 96L8 118M132 96L152 118',hue,12,' stroke-linecap="round"'),
+siren:P('M80 24Q116 44 110 92Q128 120 104 142Q92 118 80 128Q68 118 56 142Q32 120 50 92Q44 44 80 24Z',hue)+C(80,56,16,'#eaf7ff')+P('M62 40Q80 26 98 40Q90 30 80 32Q70 30 62 40Z',d)+C(74,54,3,d)+C(86,54,3,d)+S('M72 68Q80 74 88 68',d,3),
+eel:S('M30 130Q30 70 80 66Q130 62 126 34',hue,26,' stroke-linecap="round"')+C(126,32,17,hue)+C(121,28,4,d)+S('M116 42L124 50L132 42','#fff',3)+S('M44 96L30 84M58 76L46 62',hue,7,' stroke-linecap="round"'),
+wraith:P('M80 16Q122 30 118 84L126 140L104 124L88 142L72 124L56 142L40 124L34 140L42 84Q38 30 80 16Z',hue,' opacity=".92"')+EL(66,66,7,11,d)+EL(94,66,7,11,d)+EL(80,92,8,13,d),
+crab:EL(80,98,46,30,hue)+C(34,58,19,hue)+C(126,58,19,hue)+S('M34 44L26 28M126 44L134 28',hue,9,' stroke-linecap="round"')+S('M48 78L62 60M112 78L98 60',d,5)+C(68,92,5,d)+C(92,92,5,d)+S('M40 122L22 138M60 128L50 144M120 122L138 138M100 128L110 144',hue,7,' stroke-linecap="round"'),
+lurker:EL(76,96,48,36,hue)+P('M116 96L148 70L148 122Z',hue)+S('M66 62Q60 30 92 22',d,5)+C(96,22,16,'#ffc53d',' opacity=".35"')+C(96,22,10,'#fff3c4')+S('M34 104L46 96L52 106L60 96L66 106','#fff',3)+C(58,84,5,d),
+captain:P('M44 140L52 84L108 84L116 140Z','#3a2b4f')+C(80,58,20,'#e8dcc3')+P('M46 46Q80 20 114 46L106 34Q80 22 54 34Z',d)+C(80,30,7,hue)+C(72,56,4,d)+C(88,56,4,d)+S('M68 72L92 72M74 72L74 80M82 72L82 80M90 72L90 80',d,3)+S('M52 96L108 96',hue,6),
+mother:EL(80,78,44,38,hue)+S('M44 106Q30 130 18 126M62 112Q56 138 44 140M98 112Q104 138 116 140M116 106Q130 130 142 126',hue,10,' stroke-linecap="round"')+C(64,70,6,d)+C(96,70,6,d)+S('M64 92Q80 102 96 92',d,4)+C(80,52,7,'#ffd93d'),
+bell:P('M80 14L80 30M58 30Q80 20 102 30L108 96Q112 116 128 122L32 122Q48 116 52 96Z',hue)+R(28,122,104,10,'#9a7b24',' rx="4"')+C(80,140,9,'#9a7b24')+S('M66 44L76 66L68 84M96 50L88 72',d,3,' opacity=".55"')+C(80,78,11,d)+C(80,78,5,'#ff4757'),
+minnow:P('M20 80Q60 44 108 80Q60 116 20 80Z',hue)+P('M108 80L140 56L140 104Z',hue)+C(44,74,5,d)+S('M30 90L42 84L48 92','#fff',3),
+jelly:P('M36 78Q36 30 80 28Q124 30 124 78Q108 66 96 78Q84 90 72 78Q58 66 44 78Q40 84 36 78Z',hue,' opacity=".85"')+S('M52 84Q48 112 54 134M80 88Q80 116 76 140M108 84Q112 112 106 134',hue,7,' stroke-linecap="round"')+C(66,56,5,d)+C(94,56,5,d)+C(80,44,6,'#fff',' opacity=".6"'),
+knight:P('M52 142L56 84L104 84L108 142Z','#5a4632')+P('M58 84L58 44Q80 26 102 44L102 84Z',hue)+S('M58 62L102 62',d,6)+C(70,52,4,d)+C(90,52,4,d)+S('M80 26L80 12M68 16Q80 6 92 16',hue,6)+S('M118 60L128 118M112 74L134 74','#c9d6df',7,' stroke-linecap="round"')+C(80,106,9,'#8a6d3b'),
+choir:P('M30 108Q30 62 52 54Q74 62 74 108ZM86 108Q86 62 108 54Q130 62 130 108ZM58 92Q58 40 80 32Q102 40 102 92Z',hue)+R(24,108,112,9,'#5a4a8a',' rx="4"')+C(52,84,5,d)+C(108,84,5,d)+C(80,64,7,d)+C(80,64,3,'#ff4757')+S('M40 126Q52 118 64 126M96 126Q108 118 120 126','#fff',3,' opacity=".7"'),
+bellwraith:P('M80 14Q120 28 116 80L124 138L102 122L88 140L72 122L56 140L42 122L36 138L44 80Q40 28 80 14Z',hue,' opacity=".92"')+EL(66,62,6,10,d)+EL(94,62,6,10,d)+P('M58 36Q80 26 102 36L100 48Q80 40 60 48Z','#9a7b24')+C(80,88,7,d),
+stormhound:P('M36 110Q44 64 84 58Q120 54 126 82L142 90L130 104Q104 118 76 112Q48 120 36 110Z',hue)+C(112,82,4.5,d)+S('M64 60L56 34M92 56L92 30',hue,8,' stroke-linecap="round"')+S('M52 118L46 140M104 116L110 140',hue,8,' stroke-linecap="round"')+S('M120 96L128 104L120 108','#fff',3),
+gilded:P('M52 142L56 84L104 84L108 142Z','#8a6d1f')+P('M58 84L58 44Q80 26 102 44L102 84Z',hue)+S('M58 62L102 62',d,6)+C(70,52,4,d)+C(90,52,4,d)+S('M80 26L80 10M66 14Q80 4 94 14',hue,6)+C(80,104,10,'#ffe9a3')+S('M118 58L130 120M110 72L136 72','#ffe9a3',7,' stroke-linecap="round"'),
+hexsiren:P('M80 24Q116 44 110 92Q128 120 104 142Q92 118 80 128Q68 118 56 142Q32 120 50 92Q44 44 80 24Z',hue)+C(80,56,16,'#eaffea')+P('M58 38Q80 22 102 38Q92 28 80 30Q68 28 58 38Z',d)+C(74,54,3,d)+C(86,54,3,d)+EL(80,68,5,7,d)+C(60,96,5,'#6fe08a')+C(100,104,4,'#6fe08a'),
+firstbell:P('M80 8L80 26M52 26Q80 14 108 26L116 98Q120 120 138 128L22 128Q40 120 44 98Z',hue)+R(18,128,124,11,'#9a7b24',' rx="4"')+C(80,146,10,'#9a7b24')+C(80,14,8,'#d4af37')+S('M62 46L74 70L64 90M100 52L90 76',d,3,' opacity=".5"')+C(68,64,4,d)+C(92,64,4,d)+C(80,96,12,d)+C(80,96,5,'#ff4757')+S('M28 70Q16 88 24 106M132 70Q144 88 136 106',hue,5),
 };
-return`<svg viewBox="0 0 160 160" class="portrait" aria-hidden="true">${body[art]||body.minnow}</svg>`;
+return`<svg viewBox="0 0 160 160" class="por" aria-hidden="true">${B[art]||B.minnow}</svg>`;
 }
-const MOTIFS={
-harpoon:'<path d="M14 44 L42 12 M42 12 L34 14 M42 12 L40 20 M14 44 L20 38" stroke-width="4"/>',
-shield:'<path d="M28 8 L46 14 L46 30 Q46 44 28 50 Q10 44 10 30 L10 14 Z" stroke-width="4"/>',
-wave:'<path d="M6 36 Q18 22 30 36 Q42 50 54 36 M6 22 Q18 8 30 22" stroke-width="4"/>',
-ward:'<circle cx="28" cy="28" r="16" stroke-width="4"/><path d="M28 6 L28 14 M28 42 L28 50 M6 28 L14 28 M42 28 L50 28" stroke-width="4"/>',
-spiral:'<path d="M28 28 m-4 0 a4 4 0 1 1 8 0 a9 9 0 1 1 -18 0 a15 15 0 1 1 30 0" stroke-width="4"/>',
-shell:'<path d="M28 10 Q48 22 44 42 L12 42 Q8 22 28 10 Z M28 14 L28 42 M18 20 L22 42 M38 20 L34 42" stroke-width="3.5"/>',
-hook:'<path d="M36 6 L36 34 Q36 48 24 48 Q12 48 12 36 M36 6 L28 14" stroke-width="4"/>',
-gust:'<path d="M8 22 H38 Q48 22 46 14 M6 34 H44 Q54 34 50 44 M10 46 H30" stroke-width="4"/>',
-net:'<path d="M10 10 L46 10 L40 46 L16 46 Z M18 10 L22 46 M28 10 L28 46 M38 10 L34 46 M12 22 L44 22 M14 34 L42 34" stroke-width="3"/>',
-flask:'<path d="M24 6 H32 M26 6 L26 18 L14 40 Q12 48 20 48 L36 48 Q44 48 42 40 L30 18 L30 6 M18 34 H38" stroke-width="3.5"/>',
-feather:'<path d="M44 8 Q16 14 12 44 M44 8 Q46 30 24 40 M12 44 L20 36" stroke-width="3.5"/>',
-lantern:'<rect x="18" y="16" width="20" height="26" rx="3" stroke-width="3.5"/><path d="M24 16 Q28 8 32 16 M28 24 L28 34" stroke-width="3.5"/><circle cx="28" cy="30" r="4" fill="currentColor"/>',
-keel:'<path d="M8 16 L48 16 L40 34 L16 34 Z M28 34 L28 48" stroke-width="4"/>',
-wall:'<path d="M8 48 L8 20 L18 20 L18 12 L28 12 L28 20 L38 20 L38 12 L48 12 L48 48" stroke-width="3.5"/>',
-wind:'<path d="M6 20 H34 Q44 20 42 12 M4 32 H46 M8 44 H30 Q38 44 36 50" stroke-width="4"/>',
+const M={
+harpoon:'<path d="M14 44L42 12M42 12L34 14M42 12L40 20M14 44L20 38"/>',
+shield:'<path d="M28 8L46 14L46 30Q46 44 28 50Q10 44 10 30L10 14Z"/>',
+wave:'<path d="M6 36Q18 22 30 36Q42 50 54 36M6 22Q18 8 30 22"/>',
+ward:'<circle cx="28" cy="28" r="16"/><path d="M28 6L28 14M28 42L28 50M6 28L14 28M42 28L50 28"/>',
+spiral:'<path d="M28 28m-4 0a4 4 0 1 1 8 0a9 9 0 1 1-18 0a15 15 0 1 1 30 0"/>',
+shell:'<path d="M28 10Q48 22 44 42L12 42Q8 22 28 10ZM28 14L28 42M18 20L22 42M38 20L34 42" stroke-width="3.5"/>',
+hook:'<path d="M36 6L36 34Q36 48 24 48Q12 48 12 36M36 6L28 14"/>',
+gust:'<path d="M8 22H38Q48 22 46 14M6 34H44Q54 34 50 44M10 46H30"/>',
+net:'<path d="M10 10L46 10L40 46L16 46ZM18 10L22 46M28 10L28 46M38 10L34 46M12 22L44 22M14 34L42 34" stroke-width="3"/>',
+flask:'<path d="M24 6H32M26 6L26 18L14 40Q12 48 20 48L36 48Q44 48 42 40L30 18L30 6M18 34H38" stroke-width="3.5"/>',
+feather:'<path d="M44 8Q16 14 12 44M44 8Q46 30 24 40M12 44L20 36" stroke-width="3.5"/>',
+lantern:'<rect x="18" y="16" width="20" height="26" rx="3" stroke-width="3.5"/><path d="M24 16Q28 8 32 16M28 24L28 34" stroke-width="3.5"/><circle cx="28" cy="30" r="4" fill="currentColor"/>',
+keel:'<path d="M8 16L48 16L40 34L16 34ZM28 34L28 48"/>',
+wall:'<path d="M8 48L8 20L18 20L18 12L28 12L28 20L38 20L38 12L48 12L48 48" stroke-width="3.5"/>',
+wind:'<path d="M6 20H34Q44 20 42 12M4 32H46M8 44H30Q38 44 36 50"/>',
 venom:'<circle cx="20" cy="36" r="8" stroke-width="3.5"/><circle cx="38" cy="24" r="6" stroke-width="3.5"/><circle cx="34" cy="42" r="5" stroke-width="3.5"/>',
-current:'<path d="M8 18 Q20 10 30 18 Q40 26 50 16 M8 34 Q20 26 30 34 Q40 42 50 32" stroke-width="4"/>',
-anchor:'<circle cx="28" cy="12" r="5" stroke-width="3.5"/><path d="M28 17 L28 44 M14 26 H42 M12 36 Q14 48 28 48 Q42 48 44 36 M12 36 L8 42 M44 36 L48 42" stroke-width="3.5"/>',
-volley:'<path d="M10 48 L26 10 M22 48 L34 12 M34 48 L44 16" stroke-width="3.5"/>',
-fog:'<path d="M8 20 H48 M14 30 H42 M8 40 H48" stroke-width="4" stroke-linecap="round"/>',
-rip:'<path d="M28 6 L16 28 H26 L20 50 L42 24 H30 Z" stroke-width="3.5"/>',
-glass:'<path d="M10 44 Q28 20 46 44 M14 44 H42 M28 14 L28 22" stroke-width="3.5"/>',
-maelstrom:'<path d="M28 8 Q48 16 44 32 Q40 46 24 46 Q10 46 12 32 Q14 20 28 22 Q38 24 36 32" stroke-width="4"/>',
-bite:'<path d="M8 18 Q28 6 48 18 L42 30 L34 20 L26 30 L18 20 L12 30 Z M12 40 Q28 48 44 40" stroke-width="3.5"/>',
-heart:'<path d="M28 46 Q8 30 12 16 Q16 6 28 14 Q40 6 44 16 Q48 30 28 46 Z" stroke-width="3.5"/>',
-pool:'<ellipse cx="28" cy="36" rx="20" ry="9" stroke-width="3.5"/><path d="M16 30 Q20 16 28 14 Q36 16 40 30" stroke-width="3.5"/>',
-brineheart:'<path d="M28 46 Q8 30 12 16 Q16 6 28 14 Q40 6 44 16 Q48 30 28 46 Z M20 30 Q24 26 28 30 Q32 34 36 30" stroke-width="3.5"/>',
-momentum:'<path d="M8 40 Q20 16 36 24 Q46 29 50 14 M50 14 L40 16 M50 14 L48 24" stroke-width="4"/><circle cx="10" cy="44" r="3" fill="currentColor"/>',
-echo:'<circle cx="20" cy="28" r="6" stroke-width="3.5"/><path d="M32 16 Q42 28 32 40 M42 10 Q56 28 42 46" stroke-width="3.5"/>',
-splash:'<path d="M28 46 Q14 34 22 22 Q26 16 28 8 Q30 16 34 22 Q42 34 28 46 Z" stroke-width="3.5"/><circle cx="12" cy="20" r="3" fill="currentColor"/><circle cx="46" cy="16" r="3" fill="currentColor"/>',
-forecast:'<circle cx="28" cy="28" r="9" stroke-width="3.5"/><path d="M28 6 L28 14 M28 42 L28 50 M6 28 L14 28 M42 28 L50 28" stroke-width="3.5"/><circle cx="28" cy="28" r="2.5" fill="currentColor"/>',
-thorn:'<path d="M28 50 L28 14 M28 30 L16 20 M28 38 L42 28 M28 22 L38 14" stroke-width="3.5"/><path d="M16 20 L12 12 L22 14 M42 28 L50 24 L44 34 M38 14 L44 6 L46 16" stroke-width="3"/>',
-bank:'<path d="M28 6 L50 18 L6 18 Z M12 24 L12 42 M28 24 L28 42 M44 24 L44 42 M6 48 L50 48" stroke-width="3.5"/>',
+current:'<path d="M8 18Q20 10 30 18Q40 26 50 16M8 34Q20 26 30 34Q40 42 50 32"/>',
+anchor:'<circle cx="28" cy="12" r="5" stroke-width="3.5"/><path d="M28 17L28 44M14 26H42M12 36Q14 48 28 48Q42 48 44 36M12 36L8 42M44 36L48 42" stroke-width="3.5"/>',
+volley:'<path d="M10 48L26 10M22 48L34 12M34 48L44 16" stroke-width="3.5"/>',
+fog:'<path d="M8 20H48M14 30H42M8 40H48" stroke-linecap="round"/>',
+rip:'<path d="M28 6L16 28H26L20 50L42 24H30Z" stroke-width="3.5"/>',
+glass:'<path d="M10 44Q28 20 46 44M14 44H42M28 14L28 22" stroke-width="3.5"/>',
+maelstrom:'<path d="M28 8Q48 16 44 32Q40 46 24 46Q10 46 12 32Q14 20 28 22Q38 24 36 32"/>',
+bite:'<path d="M8 18Q28 6 48 18L42 30L34 20L26 30L18 20L12 30ZM12 40Q28 48 44 40" stroke-width="3.5"/>',
+heart:'<path d="M28 46Q8 30 12 16Q16 6 28 14Q40 6 44 16Q48 30 28 46Z" stroke-width="3.5"/>',
+pool:'<ellipse cx="28" cy="36" rx="20" ry="9" stroke-width="3.5"/><path d="M16 30Q20 16 28 14Q36 16 40 30" stroke-width="3.5"/>',
+brineheart:'<path d="M28 46Q8 30 12 16Q16 6 28 14Q40 6 44 16Q48 30 28 46ZM20 30Q24 26 28 30Q32 34 36 30" stroke-width="3.5"/>',
+momentum:'<path d="M8 40Q20 16 36 24Q46 29 50 14M50 14L40 16M50 14L48 24"/><circle cx="10" cy="44" r="3" fill="currentColor"/>',
+echo:'<circle cx="20" cy="28" r="6" stroke-width="3.5"/><path d="M32 16Q42 28 32 40M42 10Q56 28 42 46" stroke-width="3.5"/>',
+splash:'<path d="M28 46Q14 34 22 22Q26 16 28 8Q30 16 34 22Q42 34 28 46Z" stroke-width="3.5"/><circle cx="12" cy="20" r="3" fill="currentColor"/><circle cx="46" cy="16" r="3" fill="currentColor"/>',
+forecast:'<circle cx="28" cy="28" r="9" stroke-width="3.5"/><path d="M28 6L28 14M28 42L28 50M6 28L14 28M42 28L50 28" stroke-width="3.5"/><circle cx="28" cy="28" r="2.5" fill="currentColor"/>',
+thorn:'<path d="M28 50L28 14M28 30L16 20M28 38L42 28M28 22L38 14" stroke-width="3.5"/><path d="M16 20L12 12L22 14M42 28L50 24L44 34M38 14L44 6L46 16" stroke-width="3"/>',
+bank:'<path d="M28 6L50 18L6 18ZM12 24L12 42M28 24L28 42M44 24L44 42M6 48L50 48" stroke-width="3.5"/>',
 };
-function motifSvg(motif){return`<svg viewBox="0 0 56 56" class="motif" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MOTIFS[motif]||MOTIFS.wave}</svg>`;}
-const KEYWORDS=['Vulnerable','Weak','Poison','Block','Strength','Exhaust','Energy','POWER','ALL','Retain','Ethereal','Unplayable','Momentum','Echo','Splash','Forecast','Thorns','Bank'];
-function highlight(text){let out=text;for(const kw of KEYWORDS)out=out.split(kw).join(`<b>${kw}</b>`);return out;}
-export function cardHtml(inst,opts={}){
-const def=cardDef(inst);
-const cls=['card',`type-${def.type}`,`rarity-${def.rarity}`,opts.playable===false?'unplayable':'',opts.selected?'selected':'',opts.focused?'kb-focus':'',opts.mini?'mini':'',opts.extraClass||''].join(' ');
-const data=opts.data||'';
-const cost=opts.cost!==undefined?opts.cost:def.cost;
-const label=`${cardName(inst)}, cost ${cost}, ${def.type}. ${def.text}`;
-return`<div class="${cls}" ${data} role="button" tabindex="${data?0:-1}" aria-label="${label}" aria-pressed="${opts.selected?'true':'false'}"><div class="card-cost">${cost}</div><div class="card-name">${cardName(inst)}</div><div class="card-art">${motifSvg(def.motif)}</div><div class="card-type">${def.type.toUpperCase()}</div><div class="card-text">${highlight(def.text)}</div><div class="card-rarity-gem"></div></div>`;
+const motifSvg=(m)=>`<svg viewBox="0 0 56 56" class="mot" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${M[m]||M.wave}</svg>`;
+const KW=['Vulnerable','Weak','Poison','Block','Strength','Exhaust','Energy','POWER','ALL','Retain','Ethereal','Unplayable','Momentum','Echo','Splash','Forecast','Thorns','Bank','Scry'];
+function highlight(t){let o=t;for(const k of KW)o=o.split(k).join(`<b>${k}</b>`);return o;}
+const TYCLS={attack:'tatk',skill:'tskl',power:'tpwr',curse:'tcrs'};
+const RARCLS={starter:'rs',common:'rc',uncommon:'ru',rare:'rr',curse:'rc'};
+export function cardHtml(inst,o={}){
+const d=cardDef(inst);
+const cls=['card',TYCLS[d.type],RARCLS[d.rarity],o.playable===false?'unp':'',o.selected?'sel':'',o.focused?'kbf':'',o.mini?'mini':'',o.extraClass||''].join(' ');
+const data=o.data||'';
+const cost=o.cost!==undefined?o.cost:d.cost;
+const label=`${cardName(inst)}, cost ${cost}, ${d.type}. ${d.text}`;
+return`<div class="${cls}" ${data} role="button" tabindex="${data?0:-1}" aria-label="${label}" aria-pressed="${o.selected?'true':'false'}"><div class="cco">${cost}</div>${d.retain?'<div class="rb">RETAIN</div>':''}<div class="cn">${cardName(inst)}</div><div class="ca">${motifSvg(d.motif)}</div><div class="cty">${d.type.toUpperCase()}</div><div class="ctx">${highlight(d.text)}</div><div class="crg"></div></div>`;
 }
-function hpBar(hp,maxHp,cls=''){
-const pct=Math.max(0,Math.min(100,(hp/maxHp)*100));
-const tone=pct>50?'hp-good':pct>25?'hp-mid':'hp-low';
-return`<div class="hpbar ${cls}"><div class="hpfill ${tone}" style="width:${pct}%"></div><span class="hptext">${hp} / ${maxHp}</span></div>`;
+function hpBar(hp,max,cls=''){
+const pct=Math.max(0,Math.min(100,(hp/max)*100));
+return`<div class="hb ${cls}"><div class="hf ${pct>50?'hg':pct>25?'hm':'hl'}" style="width:${pct}%"></div><span class="ht">${hp} / ${max}</span></div>`;
 }
-function statusChips(u){
-const chips=[];
-if(u.block>0)chips.push(`<span class="chip chip-block">⛨ BLOCK ${u.block}</span>`);
-if(u.str>0)chips.push(`<span class="chip chip-str">STR +${u.str}</span>`);
-if(u.vuln>0)chips.push(`<span class="chip chip-vuln">VULN ${u.vuln}</span>`);
-if(u.weak>0)chips.push(`<span class="chip chip-weak">WEAK ${u.weak}</span>`);
-if(u.poison>0)chips.push(`<span class="chip chip-poison">POISON ${u.poison}</span>`);
-if(u.thorns>0)chips.push(`<span class="chip chip-thorns">THORNS ${u.thorns}</span>`);
-return chips.length?`<div class="chips">${chips.join('')}</div>`:'';
+function chips(u){
+const c=[];
+if(u.block>0)c.push(`<span class="chip cb">⛨ BLOCK ${u.block}</span>`);
+if(u.str>0)c.push(`<span class="chip cs">STR +${u.str}</span>`);
+if(u.vuln>0)c.push(`<span class="chip cv">VULN ${u.vuln}</span>`);
+if(u.weak>0)c.push(`<span class="chip cw">WEAK ${u.weak}</span>`);
+if(u.poison>0)c.push(`<span class="chip cp">POISON ${u.poison}</span>`);
+if(u.thorns>0)c.push(`<span class="chip ct">THORNS ${u.thorns}</span>`);
+return c.length?`<div class="chps">${c.join('')}</div>`:'';
 }
-export function topBarHtml(run,opts={}){
+export function topBarHtml(run){
 const rowNow=run.currentId&&run.map.nodes.get(run.currentId)?run.map.nodes.get(run.currentId).row+1:0;
 const cls=CLASSES[run.classId]||CLASSES.sailor;
-const relics=run.relics.map((id)=>`<span class="relic-icon" title="${RELICS[id].name}: ${RELICS[id].text}">${RELICS[id].icon}</span>`).join('');
-return`<div class="topbar"><div class="logo">TIDEBOUND</div><span class="class-chip" title="${cls.passive}"><span class="class-chip-art">${portraitSvg(cls.art,cls.hue)}</span>${cls.name}</span><div class="top-hp">${hpBar(run.hp,run.maxHp,'top')}</div><div class="top-stat gold-stat" title="Gold">◉ ${run.gold}</div><button class="top-stat deck-btn" id="deck-btn" title="View deck (M)" aria-label="View deck, ${run.deck.length} cards">DECK ${run.deck.length}</button><button class="top-stat deck-btn" id="ledger-btn" title="Voyage ledger (L)" aria-label="Open voyage ledger">LEDGER</button><div class="top-stat" title="Chart progress">ACT ${run.act||1} · ISLE ${rowNow} / ${TUNING.mapRows+1}${run.ascension?` · A${run.ascension}`:''}</div><div class="top-relics">${relics||'<span class="relic-none">no relics yet</span>'}</div><div class="top-seed">seed ${run.seed}</div></div>`;
+const relics=run.relics.map((id)=>`<span class="ri" title="${RELICS[id].name}: ${RELICS[id].text}">${RELICS[id].icon}</span>`).join('');
+return`<div class="tb"><div class="logo">TIDEBOUND</div><span class="clch" title="${cls.passive}"><span class="clca">${portraitSvg(cls.art,cls.hue)}</span>${cls.name}</span><div class="thp">${hpBar(run.hp,run.maxHp,'top')}</div><div class="ts gs" title="Gold">◉ ${run.gold}</div><button class="ts db" id="deck-btn" title="View deck (M)" aria-label="View deck, ${run.deck.length} cards">DECK ${run.deck.length}</button><button class="ts db" id="ledger-btn" title="Voyage ledger (L)" aria-label="Open voyage ledger">LEDGER</button><div class="ts" title="Chart progress">${run.voyage>1?`VOYAGE ${run.voyage} · `:''}ACT ${run.act||1} · ISLE ${rowNow} / ${TUNING.mapRows+1}${run.ascension?` · A${run.ascension}`:''}</div><div class="trl">${relics||'<span class="rn">no relics yet</span>'}</div><div class="tsd">seed ${run.seed}</div></div>`;
 }
-export function titleHtml(state){
-const{seed,ascension,settings,history}=state;
-const classId=state.classId||'sailor';
-const ascBtns=[0,1,2,3,4,5].map((a)=>`<button class="asc-btn ${a===ascension?'asc-on':''}" data-asc="${a}" aria-pressed="${a===ascension}" aria-label="Ascension ${a}">${a===0?'A0':`A${a}`}</button>`).join('');
-const classes=Object.entries(CLASSES).map(([id,c])=>`<button type="button" class="class-card ${id===classId?'class-on':''}" data-class="${id}" aria-pressed="${id===classId}" aria-label="${c.name}. ${c.passive} Signature: ${CARDS[c.signature].name}."><span class="class-portrait">${portraitSvg(c.art,c.hue)}</span><span class="class-name">${c.name}</span><span class="class-passive">${c.passive}</span><span class="class-sig">Signature: ${CARDS[c.signature].name}</span></button>`).join('');
-const hist=history.length?history.map((h)=>`<span class="hist-entry">${h.result==='victory'?'★':'✝'} seed ${h.seed} · Act ${h.act} · A${h.asc}</span>`).join(''):'<span class="hist-entry">No voyages logged yet.</span>';
-return`<div class="title-screen"><div class="moon"></div><h1 class="game-title">TIDEBOUND</h1><p class="game-sub">Three acts. 3 classes. 64 cards. Keyboard-aimed combat.<br>Silence the Drowned Bell and the Sunken Choir — then face the First Bell.</p><div class="class-row" role="group" aria-label="Choose your class">${classes}</div><div class="title-actions"><button class="big-btn primary" id="start-btn">SET SAIL</button><button class="big-btn" id="daily-btn">Daily seed</button><button class="big-btn" id="seed-btn">Seed ${seed}</button><span class="seed-custom"><input id="seed-input" type="number" min="0" placeholder="custom seed" aria-label="Custom seed"><button class="big-btn small" id="seed-use-btn">Use</button></span></div><div class="title-row"><span class="title-row-label">ASCENSION</span>${ascBtns}<span class="asc-desc">${['A0: the chart as charted','A1: foes +10% HP','A2: + curse card','A3: rest heals less','A4: foes +1 damage','A5: tougher foes, no gold'][ascension]}</span></div><div class="title-row"><button class="asc-btn ${settings.reduced?'asc-on':''}" id="motion-toggle" aria-pressed="${settings.reduced}">Reduced motion ${settings.reduced?'ON':'OFF'}</button><button class="asc-btn ${settings.bigText?'asc-on':''}" id="text-toggle" aria-pressed="${settings.bigText}">Larger text ${settings.bigText?'ON':'OFF'}</button></div><div class="howto"><div><b>Keyboard:</b> Up/Down or 1–9 select a card · Left/Right or Tab aim the reticle · Enter/Space play · Esc cancel · E end turn · M deck · L ledger. Mouse works too.</div><div>Read the <b>intent</b> above every horror. Every third turn a <b>tide surge</b> hits: HIGH TIDE boosts damage both ways, LOW TIDE draws and weakens foes. Build combos: <b>Forecast</b> into <b>Momentum</b>, big attacks into <b>Echo</b>, <b>Bank</b> into Storm Surge. Elites carry a ◆ modifier — Armored, Frenzied, Thorny, Regenerating or Swift.</div></div><div class="history-row"><span class="title-row-label">VOYAGES</span>${hist}</div></div>`;
+const ASC_DESC=['A0: the chart as charted','A1: foes +10% HP','A2: + curse card','A3: rest heals less','A4: foes +1 damage','A5: tougher foes, no gold','A6: elites roll 2 modifiers','A7: curses haunt rewards','A8: healing reduced','A9: bosses gain a 4th phase','A10: extra curse, foes +40% HP +2 dmg'];
+export function titleHtml(st){
+const{seed,ascension,settings,history}=st;
+const classId=st.classId||'sailor';
+const ascBtns=[0,1,2,3,4,5,6,7,8,9,10].map((a)=>`<button class="ab ${a===ascension?'aon':''}" data-asc="${a}" aria-pressed="${a===ascension}" aria-label="Ascension ${a}: ${ASC_DESC[a]}">A${a}</button>`).join('');
+const classes=Object.entries(CLASSES).map(([id,c])=>`<button type="button" class="clsc ${id===classId?'clon':''}" data-class="${id}" aria-pressed="${id===classId}" aria-label="${c.name}. ${c.passive} Signature: ${CARDS[c.signature].name}."><span class="clsp">${portraitSvg(c.art,c.hue)}</span><span class="clsn">${c.name}</span><span class="clsv">${c.passive}</span><span class="clsg">Signature: ${CARDS[c.signature].name}</span></button>`).join('');
+const hist=history.length?history.map((h)=>`<span class="he">${h.result==='victory'?'★':'✝'} seed ${h.seed} · Act ${h.act} · A${h.asc}</span>`).join(''):'<span class="he">No voyages logged yet.</span>';
+return`<div class="tscr"><div class="moon"></div><h1 class="gt">TIDEBOUND</h1><p class="gsub">Endless Voyage. 4 classes. ${PLAYABLE.length} cards. Keyboard-aimed combat.<br>Silence the First Bell — then Sail On into harder voyages.</p><div class="clsr" role="group" aria-label="Choose your class">${classes}</div><div class="ta"><button class="bb pri" id="start-btn">SET SAIL</button><button class="bb" id="daily-btn">Daily seed</button><button class="bb" id="seed-btn">Seed ${seed}</button><span class="scu"><input id="seed-input" type="number" min="0" placeholder="custom seed" aria-label="Custom seed"><button class="bb small" id="seed-use-btn">Use</button></span><button class="bb" id="compendium-btn">Compendium (C)</button></div><div class="tr"><span class="tlab">ASCENSION</span>${ascBtns}<span class="ad">${ASC_DESC[ascension]}</span></div><div class="tr"><button class="ab ${settings.reduced?'aon':''}" id="motion-toggle" aria-pressed="${settings.reduced}">Reduced motion ${settings.reduced?'ON':'OFF'}</button><button class="ab ${settings.bigText?'aon':''}" id="text-toggle" aria-pressed="${settings.bigText}">Larger text ${settings.bigText?'ON':'OFF'}</button></div><div class="how"><div><b>Keyboard:</b> Up/Down or 1–9 select · Left/Right or Tab aim · Enter/Space play · Esc cancel · E end turn · M deck · L ledger · C compendium. Mouse works too.</div><div>Read the <b>intent</b> above every horror. Every third turn a <b>tide surge</b> hits. Combos: <b>Scry</b> away dead draws, <b>Retain</b> answers, <b>Forecast</b> into <b>Momentum</b>, <b>Bank</b> into Storm Surge. Elites carry ◆ modifiers. Beat the First Bell to unlock <b>Endless Voyage</b> (+15% foe HP, +2 damage per voyage).</div></div><div class="hr"><span class="tlab">VOYAGES</span>${hist}</div></div>`;
 }
 export function mapHtml(run){
 const reachable=new Set(reachableFrom(run.map,run.currentId));
@@ -116,117 +124,139 @@ let lines='';
 for(const n of run.map.nodes.values()){
 for(const nextId of n.next){
 const m=run.map.nodes.get(nextId);const a=pos(n);const b=pos(m);
-const walked=visited.has(n.id)&&visited.has(nextId);
-lines+=`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="map-line ${walked?'walked':''}"/>`;
+lines+=`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="ml ${visited.has(n.id)&&visited.has(nextId)?'walked':''}"/>`;
 }
 }
 let nodes='';
+const NCLS={elite:'ne',rest:'nr',shop:'ns',event:'nv',treasure:'nt',boss:'nb',battle:''};
 for(const n of run.map.nodes.values()){
 const p=pos(n);const t=NODE_TYPES[n.type];
-const cls=['map-node',`node-${n.type}`,n.id===run.currentId?'current':'',visited.has(n.id)?'visited':'',reachable.has(n.id)?'reachable':''].join(' ');
+const cls=['mn',NCLS[n.type],n.id===run.currentId?'cur':'',visited.has(n.id)?'vis':'',reachable.has(n.id)?'rch':''].join(' ');
 const showLabel=n.type==='boss'||n.id===run.currentId||reachable.has(n.id);
 const labelText=n.type==='boss'?run.map.bossName:n.id===run.currentId?`${n.name} · ${t.label}`:t.label;
-nodes+=`<div class="${cls}" data-node="${n.id}" style="left:${p.x}px;top:${p.y}px" title="${n.name} · ${t.label}" role="button" tabindex="${reachable.has(n.id)?0:-1}" aria-label="${n.name}, ${t.label}${reachable.has(n.id)?', reachable':''}"><span class="node-icon">${t.icon}</span>${showLabel?`<span class="node-label">${labelText}</span>`:''}</div>`;
+nodes+=`<div class="${cls}" data-node="${n.id}" style="left:${p.x}px;top:${p.y}px" title="${n.name} · ${t.label}" role="button" tabindex="${reachable.has(n.id)?0:-1}" aria-label="${n.name}, ${t.label}${reachable.has(n.id)?', reachable':''}"><span class="ni">${t.icon}</span>${showLabel?`<span class="nl">${labelText}</span>`:''}</div>`;
 }
-const legend=Object.entries(NODE_TYPES).map(([k,v])=>`<span class="legend-item node-${k}"><span class="legend-icon">${v.icon}</span> ${k==='boss'?run.map.bossName:v.label}</span>`).join('');
-return`${topBarHtml(run)}<div class="map-screen"><h2 class="screen-title">${run.map.chartName} — Act ${run.act}</h2><p class="screen-hint">${run.currentId===null?'Choose your first isle.':`Choose the next isle. ${run.map.bossName} waits at the top.`}</p><svg class="map-lines" viewBox="0 0 1280 720">${lines}</svg>${nodes}<div class="map-legend">${legend}</div></div>`;
+const legend=Object.entries(NODE_TYPES).map(([k,v])=>`<span class="li"><span class="lic">${v.icon}</span> ${k==='boss'?run.map.bossName:v.label}</span>`).join('');
+return`${topBarHtml(run)}<div class="ms"><h2 class="st">${run.map.chartName} — Act ${run.act}</h2><p class="sh">${run.currentId===null?'Choose your first isle.':`Choose the next isle. ${run.map.bossName} waits at the top.`}</p><svg class="mls" viewBox="0 0 1280 720">${lines}</svg>${nodes}<div class="mlg">${legend}</div></div>`;
 }
-function intentHtml(enemy){
-const intent=enemy.intent;
-if(!intent)return'';
-const danger=intent.kind==='charge'||intent.kind==='slam'?'intent-danger':'';
-return`<div class="intent intent-${intent.kind} ${danger}"><span class="intent-icon">${intentIcon(intent)}</span><span class="intent-label">${intentLabel(intent,enemy.str)}</span></div>`;
+const ICLS={attack:'ia',attackMulti:'im',slam:'isl',charge:'ich',block:'ib',buff:'iu',debuff:'idb',summon:'isu'};
+function intentHtml(e){
+const it=e.intent;
+if(!it)return'';
+return`<div class="int ${ICLS[it.kind]||''} ${it.kind==='charge'||it.kind==='slam'?'idg':''}"><span class="ii">${intentIcon(it)}</span><span class="il">${intentLabel(it,e.str)}</span></div>`;
 }
-function enemyHtml(enemy,ui,aimed=false){
-if(!enemy.alive)return`<div class="enemy-unit dead" data-uid="${enemy.uid}"><div class="enemy-grave">✝</div><div class="enemy-name">${enemy.name}</div></div>`;
-const targetable=ui.targeting?'targetable':'';
-const mod=enemy.mod?ELITE_MODS[enemy.mod]:null;
-const label=`${enemy.name}, ${enemy.hp} of ${enemy.maxHp} HP${enemy.elite?', elite':''}${mod?`, modifier ${mod.name}: ${mod.desc}`:''}, intent ${enemy.intent?intentLabel(enemy.intent,enemy.str):'none'}${aimed?', aimed':''}`;
-return`<div class="enemy-unit ${targetable} ${aimed?'aimed':''} ${enemy.boss?'boss-unit':''}" data-uid="${enemy.uid}" role="button" tabindex="0" aria-label="${label}">${intentHtml(enemy)}${mod?`<div class="mod-badge" title="${mod.desc}">◆ ${mod.name}</div>`:''}<div class="enemy-portrait" style="--hue:${enemy.hue}">${portraitSvg(enemy.art,enemy.hue)}${aimed?'<div class="reticle" aria-hidden="true">⌖</div>':''}</div><div class="enemy-name">${enemy.name}${enemy.elite?' <span class="elite-tag">ELITE</span>':''}${aimed?' <span class="aim-tag">AIMED</span>':''}</div>${enemy.boss?`<div class="boss-phase">${bossPhase(enemy)}</div>`:''}${hpBar(enemy.hp,enemy.maxHp)}${statusChips(enemy)}</div>`;
+function enemyHtml(e,ui,aimed=false){
+if(!e.alive)return`<div class="eu dead" data-uid="${e.uid}"><div class="eg">✝</div><div class="en">${e.name}</div></div>`;
+const mods=(e.mods&&e.mods.length?e.mods:[e.mod]).filter(Boolean).map((m)=>ELITE_MODS[m]);
+const modText=mods.length?`, modifiers ${mods.map((m)=>`${m.name}: ${m.desc}`).join('; ')}`:'';
+const label=`${e.name}, ${e.hp} of ${e.maxHp} HP${e.elite?', elite':''}${modText}, intent ${e.intent?intentLabel(e.intent,e.str):'none'}${aimed?', aimed':''}`;
+return`<div class="eu ${ui.targeting?'tgt':''} ${aimed?'aim':''} ${e.boss?'bu':''}" data-uid="${e.uid}" role="button" tabindex="0" aria-label="${label}">${intentHtml(e)}${mods.map((m)=>`<div class="mb" title="${m.desc}">◆ ${m.name}</div>`).join('')}<div class="ep" style="--hue:${e.hue}">${portraitSvg(e.art,e.hue)}${aimed?'<div class="ret" aria-hidden="true">⌖</div>':''}</div><div class="en">${e.name}${e.elite?' <span class="et">ELITE</span>':''}${aimed?' <span class="at">AIMED</span>':''}</div>${e.boss?`<div class="bp">${bossPhase(e)}</div>`:''}${hpBar(e.hp,e.maxHp)}${chips(e)}</div>`;
 }
-function tideMeterHtml(combat){
-const inner=combat.surge?`<span class="tide-on-text">${combat.surge.kind==='high'?'HIGH TIDE — you +1 STR, foes +2 dmg':'LOW TIDE — +1 draw, foes WEAK 1'}</span>`:`<span class="tide-label">TIDE</span>${[0,1,2].map((i)=>`<span class="tide-dot ${i<(combat.turn-1)%3?'tide-filled':''}"></span>`).join('')}`;
-return`<div class="tide-meter ${combat.surge?'tide-on':''}" title="Every 3rd turn a tide surge hits: HIGH TIDE boosts damage, LOW TIDE draws and weakens">${inner}</div>`;
+function tideHtml(c){
+const inner=c.surge?`<span class="tot">${c.surge.kind==='high'?'HIGH TIDE — you +1 STR, foes +2 dmg':'LOW TIDE — +1 draw, foes WEAK 1'}</span>`:`<span class="tl">TIDE</span>${[0,1,2].map((i)=>`<span class="td ${i<(c.turn-1)%3?'tf':''}"></span>`).join('')}`;
+return`<div class="tm ${c.surge?'ton':''}" title="Every 3rd turn a tide surge hits: HIGH TIDE boosts damage, LOW TIDE draws and weakens">${inner}</div>`;
 }
-function forecastHtml(combat){
-if(!combat.forecast)return'';
-const cards=combat.forecast.cards.map((inst,i)=>`<div class="forecast-slot">${cardHtml(inst,{mini:true,data:`data-fc-top="${i}"`})}<div class="forecast-btns"><button type="button" class="asc-btn" data-fc-top="${i}">Top</button><button type="button" class="asc-btn" data-fc-drop="${i}">Discard</button></div></div>`).join('');
-return`<div class="forecast-panel" role="group" aria-label="Forecast: choose a card to put on top, or discard one"><div class="forecast-title">FORECAST — top of your deck (keys 1–3: top · X: discard)</div><div class="forecast-row">${cards}</div></div>`;
+function forecastHtml(c){
+if(!c.forecast)return'';
+const cards=c.forecast.cards.map((inst,i)=>`<div class="fs">${cardHtml(inst,{mini:true,data:`data-fc-top="${i}"`})}<div class="fb"><button type="button" class="ab" data-fc-top="${i}">Top</button><button type="button" class="ab" data-fc-drop="${i}">Discard</button></div></div>`).join('');
+return`<div class="fp" role="group" aria-label="Forecast: choose a card to put on top, or discard one"><div class="ft">FORECAST — top of your deck (keys 1–3: top · X: discard)</div><div class="fr">${cards}</div></div>`;
 }
-export function combatHtml(run,combat,ui){
-const p=combat.player;
-const living=combat.enemies.filter((e)=>e.alive);
-const aimedUid=ui.targeting&&living.length?living[Math.min(ui.targetIndex||0,living.length-1)].uid:null;
-const foes=combat.enemies.map((e)=>enemyHtml(e,ui,e.uid===aimedUid)).join('');
-const orbs=[];const orbMax=Math.max(combat.maxEnergy+combat.banked,combat.energy);
-for(let i=0;i<orbMax;i+=1)orbs.push(`<div class="orb ${i<combat.energy?(i>=combat.energy-Math.min(combat.banked,combat.energy)&&combat.banked>0?'orb-banked':'orb-full'):'orb-empty'}"></div>`);
-const handCards=combat.hand.map((inst,i)=>{
-const def=cardDef(inst);
-const playable=def.xcost?combat.energy>=1:costOf(combat,inst)<=combat.energy;
-const mid=(combat.hand.length-1)/2;const rot=(i-mid)*4;const lift=Math.abs(i-mid)*5;
-return`<div class="hand-slot" style="transform: rotate(${rot}deg) translateY(${lift}px); z-index:${10+i}">${cardHtml(inst,{playable:playable&&combat.phase==='player',selected:ui.selectedIndex===i,focused:ui.focusIndex===i,cost:costOf(combat,inst),data:`data-hand="${i}"`})}</div>`;
+function scryHtml(c){
+if(!c.scry)return'';
+const cards=c.scry.cards.map((inst,i)=>{
+const picked=c.scry.picked.includes(inst.uid);
+return`<div class="fs">${cardHtml(inst,{mini:true,extraClass:picked?'spk':'',data:`data-scry-toggle="${i}"`})}<div class="fb"><button type="button" class="ab ${picked?'aon':''}" data-scry-toggle="${i}" aria-pressed="${picked}">${picked?'DISCARD':'Keep'}</button></div></div>`;
 }).join('');
-const powerNames={stormheart:'♥ Stormheart',tidepool:'◍ Tidepool',brineheart:'❖ Brineheart',tidecaller:'≋ Tidecaller',ironlung:'✚ Iron Lung'};
-const powers=combat.powers.map((pw)=>`<span class="power-chip">${powerNames[pw.power]||pw.power} ${pw.n}</span>`).join('');
+return`<div class="fp scp" role="group" aria-label="Scry: choose cards to discard, keep the rest on top in shown order"><div class="ft">SCRY — top of your deck, left first (keys 1–5: toggle discard · Enter: confirm)</div><div class="fr">${cards}</div><button type="button" class="bb pri scf" id="scry-confirm-btn">Confirm Scry</button></div>`;
+}
+export function combatHtml(run,c,ui){
+const p=c.player;
+const living=c.enemies.filter((e)=>e.alive);
+const aimedUid=ui.targeting&&living.length?living[Math.min(ui.targetIndex||0,living.length-1)].uid:null;
+const foes=c.enemies.map((e)=>enemyHtml(e,ui,e.uid===aimedUid)).join('');
+const orbs=[];const orbMax=Math.max(c.maxEnergy+c.banked,c.energy);
+for(let i=0;i<orbMax;i+=1)orbs.push(`<div class="orb ${i<c.energy?(i>=c.energy-Math.min(c.banked,c.energy)&&c.banked>0?'ob':'of'):'oe'}"></div>`);
+const handCards=c.hand.map((inst,i)=>{
+const d=cardDef(inst);
+const playable=d.xcost?c.energy>=1:costOf(c,inst)<=c.energy;
+const mid=(c.hand.length-1)/2;const rot=(i-mid)*4;const lift=Math.abs(i-mid)*5;
+return`<div class="hs" style="transform: rotate(${rot}deg) translateY(${lift}px); z-index:${10+i}">${cardHtml(inst,{playable:playable&&c.phase==='player',selected:ui.selectedIndex===i,focused:ui.focusIndex===i,cost:costOf(c,inst),data:`data-hand="${i}"`})}</div>`;
+}).join('');
+const powerNames={stormheart:'♥ Stormheart',tidepool:'◍ Tidepool',brineheart:'❖ Brineheart',tidecaller:'≋ Tidecaller',ironlung:'✚ Iron Lung',galewind:'≋ Gale Ledger'};
+const powers=c.powers.map((pw)=>`<span class="pc">${powerNames[pw.power]||pw.power} ${pw.n}</span>`).join('')+(c.discount>0?`<span class="pc dc">NEXT CARD −${c.discount}</span>`:'')+(c.classId==='gale'?`<span class="pc">CARDS THIS TURN ${c.turnPlays}/3${c.galeDrawn?' ✓':''}</span>`:'');
 const node=run.map.nodes.get(run.currentId);
-const boss=combat.enemies.find((e)=>e.boss&&e.alive);
-const where=node?(node.type==='boss'?run.map.bossName:`Act ${run.act} · ${node.name} — ${NODE_TYPES[node.type].label}`):'';
-const cls=CLASSES[combat.classId]||CLASSES.sailor;
-return`${topBarHtml({...run,hp:p.hp,maxHp:p.maxHp})}<div class="combat-screen"><div class="combat-where">${where} · Turn ${combat.turn}${combat.surge?` · ${combat.surge.kind.toUpperCase()} TIDE`:''}</div><div class="battlefield"><div class="player-unit" data-uid="player"><div class="player-portrait">${portraitSvg(cls.art,cls.hue)}</div><div class="enemy-name">${cls.name}</div>${hpBar(p.hp,p.maxHp)}${statusChips(p)}${powers?`<div class="powers-row">${powers}</div>`:''}</div><div class="enemy-row">${foes}</div></div>${tideMeterHtml(combat)}<div class="ground-line"></div><div class="pile pile-draw" title="Draw pile"><div class="pile-card">≋</div><span>${combat.drawPile.length}</span></div><div class="pile pile-discard" title="Discard pile"><div class="pile-card dim">≋</div><span>${combat.discardPile.length}</span></div><div class="energy-zone"><div class="orbs">${orbs.join('')}</div><div class="energy-label">${combat.energy} / ${combat.maxEnergy} ENERGY${combat.bankCap?` · BANK ${combat.bankCap}`:''}</div></div><div class="hand-zone">${handCards}</div>${forecastHtml(combat)}<button class="end-turn-btn" id="end-turn-btn" aria-label="End turn" ${combat.phase!=='player'||ui.animating?'disabled':''}>END TURN ▸</button>${ui.targeting?`<div class="target-hint">⌖ Aiming at ${living[Math.min(ui.targetIndex||0,living.length-1)].name} — ←/→ aim · Enter play · Esc cancel</div>`:''}<div class="turn-banner" id="turn-banner"></div></div>`;
+const where=node?(node.type==='boss'?run.map.bossName:`${run.voyage>1?`Voyage ${run.voyage} · `:''}Act ${run.act} · ${node.name} — ${NODE_TYPES[node.type].label}`):'';
+const cls=CLASSES[c.classId]||CLASSES.sailor;
+return`${topBarHtml({...run,hp:p.hp,maxHp:p.maxHp})}<div class="cscr"><div class="cwhr">${where} · Turn ${c.turn}${c.surge?` · ${c.surge.kind.toUpperCase()} TIDE`:''}</div><div class="bf"><div class="pu" data-uid="player"><div class="pp">${portraitSvg(cls.art,cls.hue)}</div><div class="en">${cls.name}</div>${hpBar(p.hp,p.maxHp)}${chips(p)}${powers?`<div class="pr">${powers}</div>`:''}</div><div class="er">${foes}</div></div>${tideHtml(c)}<div class="gl"></div><div class="pile pd" title="Draw pile"><div class="plc">≋</div><span>${c.drawPile.length}</span></div><div class="pile pdi" title="Discard pile"><div class="plc dim">≋</div><span>${c.discardPile.length}</span></div><div class="ez"><div class="orbs">${orbs.join('')}</div><div class="el">${c.energy} / ${c.maxEnergy} ENERGY${c.bankCap?` · BANK ${c.bankCap}`:''}</div></div><div class="hz">${handCards}</div>${forecastHtml(c)}${scryHtml(c)}<button class="etb" id="end-turn-btn" aria-label="End turn" ${c.phase!=='player'||ui.animating?'disabled':''}>END TURN ▸</button>${ui.targeting?`<div class="thint">⌖ Aiming at ${living[Math.min(ui.targetIndex||0,living.length-1)].name} — ←/→ aim · Enter play · Esc cancel</div>`:''}<div class="tbn" id="turn-banner"></div></div>`;
 }
 export function rewardHtml(run,reward){
-const cards=reward.cards.map((id,i)=>`<div class="reward-card">${cardHtml({uid:0,id,upgraded:false},{data:`data-reward="${i}"`})}</div>`).join('');
-const relicPanel=reward.relic?`<div class="relic-offer"><div class="relic-offer-icon">${RELICS[reward.relic].icon}</div><div><b>${RELICS[reward.relic].name}</b><br>${RELICS[reward.relic].text}</div><button class="big-btn primary" id="claim-relic-btn">CLAIM RELIC</button></div>`:'';
+const cards=reward.cards.map((id,i)=>`<div class="rwc">${cardHtml({uid:0,id,upgraded:false},{data:`data-reward="${i}"`})}</div>`).join('');
+const relicPanel=reward.relic?`<div class="ro"><div class="roi">${RELICS[reward.relic].icon}</div><div><b>${RELICS[reward.relic].name}</b><br>${RELICS[reward.relic].text}</div><button class="bb pri" id="claim-relic-btn">CLAIM RELIC</button></div>`:'';
 const title=reward.actCleared?`ACT ${run.act} CLEARED — ${run.map.bossName} FALLS SILENT`:'Victory on the isle!';
 const hint=reward.actCleared?`+${reward.gold} Gold plundered. ${run.act===1?'The Sunken Deep opens below.':'The First Storm gathers above.'} Claim your relic, then descend.`:`+${reward.gold} Gold plundered. Choose a card for your deck, or sail on.`;
-return`${topBarHtml(run)}<div class="panel-screen"><h2 class="screen-title">${title}</h2><p class="screen-hint gold-hint">${hint}</p>${relicPanel}<div class="reward-row">${cards}</div><button class="big-btn" id="skip-reward-btn">${reward.actCleared?`Descend to Act ${run.act+1}`:'Skip — sail on'}</button><div class="deck-strip-label">YOUR DECK — ${run.deck.length} CARDS</div><div class="deck-strip">${run.deck.map((inst)=>`<div class="strip-card">${cardHtml(inst,{mini:true})}</div>`).join('')}</div></div>`;
+return`${topBarHtml(run)}<div class="ps"><h2 class="st">${title}</h2><p class="sh gh">${hint}</p>${relicPanel}<div class="rwr">${cards}</div><button class="bb" id="skip-reward-btn">${reward.actCleared?`Descend to Act ${run.act+1}`:'Skip — sail on'}</button><div class="dsl">YOUR DECK — ${run.deck.length} CARDS</div><div class="ds">${run.deck.map((inst)=>`<div class="stc">${cardHtml(inst,{mini:true})}</div>`).join('')}</div></div>`;
 }
 export function restHtml(run,upgrading){
 if(upgrading){
-const cards=run.deck.map((inst)=>`<div class="grid-card">${cardHtml(inst,{mini:true,playable:!inst.upgraded,data:`data-upgrade="${inst.uid}"`})}</div>`).join('');
-return`${topBarHtml(run)}<div class="panel-screen"><h2 class="screen-title">Sharpen a card</h2><p class="screen-hint">Choose a card to upgrade (+). Upgraded cards hit harder and guard better.</p><div class="card-grid">${cards}</div><button class="big-btn" id="rest-back-btn">Back</button></div>`;
+const cards=run.deck.map((inst)=>`<div class="gc">${cardHtml(inst,{mini:true,playable:!inst.upgraded,data:`data-upgrade="${inst.uid}"`})}</div>`).join('');
+return`${topBarHtml(run)}<div class="ps"><h2 class="st">Sharpen a card</h2><p class="sh">Choose a card to upgrade (+). Upgraded cards hit harder and guard better.</p><div class="cg">${cards}</div><button class="bb" id="rest-back-btn">Back</button></div>`;
 }
 const healAmt=Math.round(run.maxHp*TUNING.restHealFraction);
-return`${topBarHtml(run)}<div class="panel-screen"><h2 class="screen-title">A calm shore</h2><p class="screen-hint">The tide is gentle here. Mend your wounds, or sharpen a card for the road ahead.</p><div class="choice-row"><button class="choice-card" id="rest-heal-btn"><span class="choice-icon">✚</span><b>Rest</b><span>Heal ${healAmt} HP (${run.hp} → ${Math.min(run.maxHp,run.hp+healAmt)})</span></button><button class="choice-card" id="rest-upgrade-btn"><span class="choice-icon">⬆</span><b>Upgrade</b><span>Improve one card permanently</span></button></div></div>`;
+return`${topBarHtml(run)}<div class="ps"><h2 class="st">A calm shore</h2><p class="sh">The tide is gentle here. Mend your wounds, or sharpen a card for the road ahead.</p><div class="cr"><button class="cc" id="rest-heal-btn"><span class="ci">✚</span><b>Rest</b><span>Heal ${healAmt} HP (${run.hp} → ${Math.min(run.maxHp,run.hp+healAmt)})</span></button><button class="cc" id="rest-upgrade-btn"><span class="ci">⬆</span><b>Upgrade</b><span>Improve one card permanently</span></button></div></div>`;
 }
 export function shopHtml(run,stock,removing){
 if(removing){
-const cards=run.deck.map((inst)=>`<div class="grid-card">${cardHtml(inst,{mini:true,data:`data-remove="${inst.uid}"`})}</div>`).join('');
-return`${topBarHtml(run)}<div class="panel-screen"><h2 class="screen-title">Remove a card — ${stock.removePrice} Gold</h2><p class="screen-hint">A leaner deck draws its best cards more often. Each removal raises the price by 25 Gold (this run: ${run.removals} so far).</p><div class="card-grid">${cards}</div><button class="big-btn" id="shop-back-btn">Back</button></div>`;
+const cards=run.deck.map((inst)=>`<div class="gc">${cardHtml(inst,{mini:true,data:`data-remove="${inst.uid}"`})}</div>`).join('');
+return`${topBarHtml(run)}<div class="ps"><h2 class="st">Remove a card — ${stock.removePrice} Gold</h2><p class="sh">A leaner deck draws its best cards more often. Each removal raises the price by 25 Gold (this run: ${run.removals} so far).</p><div class="cg">${cards}</div><button class="bb" id="shop-back-btn">Back</button></div>`;
 }
-const items=stock.cards.map((item,i)=>`<div class="shop-item">${cardHtml({uid:0,id:item.id,upgraded:false},{playable:!item.sold&&run.gold>=item.price,data:`data-buy="${i}"`})}<div class="price ${item.sold?'sold':run.gold<item.price?'cant':''}">${item.sold?'SOLD':`◉ ${item.price}`}</div></div>`).join('');
-const relicItem=stock.relic?`<div class="shop-item relic-item"><div class="relic-shop-icon">${RELICS[stock.relic.id].icon}</div><b>${RELICS[stock.relic.id].name}</b><span>${RELICS[stock.relic.id].text}</span><button class="big-btn ${stock.relic.sold||run.gold<stock.relic.price?'':'primary'}" id="buy-relic-btn" ${stock.relic.sold||run.gold<stock.relic.price?'disabled':''}>${stock.relic.sold?'SOLD':`Buy ◉ ${stock.relic.price}`}</button></div>`:'';
-return`${topBarHtml(run)}<div class="panel-screen"><h2 class="screen-title">The Gull Market</h2><p class="screen-hint">You carry <b class="gold-hint">◉ ${run.gold} Gold</b>. Spend it before the Bell does.</p><div class="shop-row">${items}${relicItem}</div><div class="choice-row"><button class="big-btn" id="shop-remove-btn" ${run.gold<stock.removePrice?'disabled':''}>Remove a card — ◉ ${stock.removePrice}${run.removals?` (removal #${run.removals+1})`:''}</button><button class="big-btn primary" id="shop-leave-btn">Sail on</button></div></div>`;
+const items=stock.cards.map((item,i)=>`<div class="shi">${cardHtml({uid:0,id:item.id,upgraded:false},{playable:!item.sold&&run.gold>=item.price,data:`data-buy="${i}"`})}<div class="prc ${item.sold?'sold':run.gold<item.price?'cant':''}">${item.sold?'SOLD':`◉ ${item.price}`}</div></div>`).join('');
+const relicItem=stock.relic?`<div class="shi rli"><div class="rsi">${RELICS[stock.relic.id].icon}</div><b>${RELICS[stock.relic.id].name}</b><span>${RELICS[stock.relic.id].text}</span><button class="bb ${stock.relic.sold||run.gold<stock.relic.price?'':'pri'}" id="buy-relic-btn" ${stock.relic.sold||run.gold<stock.relic.price?'disabled':''}>${stock.relic.sold?'SOLD':`Buy ◉ ${stock.relic.price}`}</button></div>`:'';
+return`${topBarHtml(run)}<div class="ps"><h2 class="st">The Gull Market</h2><p class="sh">You carry <b class="gh">◉ ${run.gold} Gold</b>. Spend it before the Bell does.</p><div class="shr">${items}${relicItem}</div><div class="cr"><button class="bb" id="shop-remove-btn" ${run.gold<stock.removePrice?'disabled':''}>Remove a card — ◉ ${stock.removePrice}${run.removals?` (removal #${run.removals+1})`:''}</button><button class="bb pri" id="shop-leave-btn">Sail on</button></div></div>`;
 }
 export function eventHtml(run,event,result){
-if(result)return`${topBarHtml(run)}<div class="panel-screen"><h2 class="screen-title">${event.title}</h2><p class="event-body">${result.text}</p><button class="big-btn primary" id="event-continue-btn">Sail on</button></div>`;
-const choices=event.choices.map((c,i)=>`<button class="choice-card wide" data-event-choice="${i}"><b>${c.label}</b><span>${c.hint}</span></button>`).join('');
-return`${topBarHtml(run)}<div class="panel-screen"><h2 class="screen-title">${event.title}</h2><p class="event-body">${event.body}</p><div class="choice-col">${choices}</div></div>`;
+if(result)return`${topBarHtml(run)}<div class="ps"><h2 class="st">${event.title}</h2><p class="eb">${result.text}</p><button class="bb pri" id="event-continue-btn">Sail on</button></div>`;
+const choices=event.choices.map((c,i)=>`<button class="cc wide" data-event-choice="${i}"><b>${c.label}</b><span>${c.hint}</span></button>`).join('');
+return`${topBarHtml(run)}<div class="ps"><h2 class="st">${event.title}</h2><p class="eb">${event.body}</p><div class="cl">${choices}</div></div>`;
 }
 export function treasureHtml(run,relicId){
-const body=relicId?`<div class="relic-offer big"><div class="relic-offer-icon">${RELICS[relicId].icon}</div><div><b>${RELICS[relicId].name}</b><br>${RELICS[relicId].text}</div></div>`:'<p class="event-body">The chest holds only salt and 60 Gold. You take the gold.</p>';
-return`${topBarHtml(run)}<div class="panel-screen"><h2 class="screen-title">Sunken treasure</h2>${body}<button class="big-btn primary" id="treasure-claim-btn">${relicId?'Claim relic':'Take the gold'}</button></div>`;
+const body=relicId?`<div class="ro big"><div class="roi">${RELICS[relicId].icon}</div><div><b>${RELICS[relicId].name}</b><br>${RELICS[relicId].text}</div></div>`:'<p class="eb">The chest holds only salt and 60 Gold. You take the gold.</p>';
+return`${topBarHtml(run)}<div class="ps"><h2 class="st">Sunken treasure</h2>${body}<button class="bb pri" id="treasure-claim-btn">${relicId?'Claim relic':'Take the gold'}</button></div>`;
 }
 export function ledgerRowsHtml(run){
-if(run.ledger.length===0)return'<p class="screen-hint">No combats yet. The sea is waiting.</p>';
-const rows=run.ledger.map((l)=>`<tr><td>${l.n}</td><td>${l.act}</td><td>${l.foe}${l.mod?` <span class="mod-badge">◆ ${l.mod.toUpperCase()}</span>`:''}</td><td>${l.damageDealt}</td><td>${l.damageTaken}</td><td>${l.cardsPlayed}</td><td>${l.biggestHit}</td><td>${l.turns}</td><td>${l.result==='won'?'WON':'LOST'}</td></tr>`).join('');
-return`<table class="ledger-table"><thead><tr><th>#</th><th>Act</th><th>Combat</th><th>Dealt</th><th>Taken</th><th>Cards</th><th>Biggest</th><th>Turns</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table>`;
+if(run.ledger.length===0)return'<p class="sh">No combats yet. The sea is waiting.</p>';
+const rows=run.ledger.map((l)=>`<tr><td>${l.n}</td><td>V${l.voyage||1}·A${l.act}</td><td>${l.foe}${l.mod?` <span class="mb">◆ ${l.mod.toUpperCase()}</span>`:''}</td><td>${l.damageDealt}</td><td>${l.damageTaken}</td><td>${l.cardsPlayed}</td><td>${l.biggestHit}</td><td>${l.turns}</td><td>${l.result==='won'?'WON':'LOST'}</td></tr>`).join('');
+return`<table class="lt"><thead><tr><th>#</th><th>Voyage·Act</th><th>Combat</th><th>Dealt</th><th>Taken</th><th>Cards</th><th>Biggest</th><th>Turns</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 export function ledgerOverlayHtml(run){
 const totals=run.ledger.reduce((a,l)=>({dealt:a.dealt+l.damageDealt,taken:a.taken+l.damageTaken,cards:a.cards+l.cardsPlayed,biggest:Math.max(a.biggest,l.biggestHit)}),{dealt:0,taken:0,cards:0,biggest:0});
-const relics=run.relics.length?run.relics.map((id)=>`<span class="deck-entry">${RELICS[id].icon} ${RELICS[id].name}</span>`).join(''):'<span class="deck-entry">none yet</span>';
-return`<div class="overlay" id="ledger-overlay"><div class="overlay-panel"><h2>Voyage ledger — seed ${run.seed} · A${run.ascension} · Act ${run.act}</h2><p class="screen-hint">${run.ledger.length} combats · dealt ${totals.dealt} · taken ${totals.taken} · cards ${totals.cards} · biggest hit ${totals.biggest}</p>${ledgerRowsHtml(run)}<h3>Relics</h3><div class="deck-list">${relics}</div><button class="big-btn primary" id="ledger-close-btn">Close (L)</button></div></div>`;
+const relics=run.relics.length?run.relics.map((id)=>`<span class="de">${RELICS[id].icon} ${RELICS[id].name}</span>`).join(''):'<span class="de">none yet</span>';
+return`<div class="ov" id="ledger-overlay"><div class="ovp"><h2>Voyage ledger — seed ${run.seed} · A${run.ascension} · Voyage ${run.voyage||1} · Act ${run.act}</h2><p class="sh">${run.ledger.length} combats · dealt ${totals.dealt} · taken ${totals.taken} · cards ${totals.cards} · biggest hit ${totals.biggest}</p>${ledgerRowsHtml(run)}<h3>Relics</h3><div class="dl">${relics}</div><button class="bb pri" id="ledger-close-btn">Close (L)</button></div></div>`;
 }
 export function summaryHtml(run,elapsedSec){
 const won=run.outcome==='victory';
 const mins=Math.floor(elapsedSec/60);const secs=String(elapsedSec%60).padStart(2,'0');
 const counts=new Map();
 for(const c of run.deck)counts.set(cardName(c),(counts.get(cardName(c))||0)+1);
-const deckList=[...counts.entries()].sort().map(([n,k])=>`<span class="deck-entry">${n}${k>1?` ×${k}`:''}</span>`).join('');
-const relicList=run.relics.length?run.relics.map((id)=>`<span class="deck-entry">${RELICS[id].icon} ${RELICS[id].name}</span>`).join(''):'<span class="deck-entry">none</span>';
-return`${topBarHtml(run)}<div class="panel-screen summary"><h2 class="screen-title ${won?'victory-title':'defeat-title'}">${won?'THE FIRST BELL FALLS SILENT':'THE TIDE TAKES ANOTHER'}</h2><p class="screen-hint">${won?'Dawn breaks over a quiet sea. All three charts are yours.':`Your run ended in Act ${run.act} at isle ${run.stats.roomsCleared}. The sea keeps what it catches.`}</p><div class="stats-grid"><div><b>Act ${run.act}</b><span>act reached · A${run.ascension}</span></div><div><b>${run.stats.roomsCleared}</b><span>isles cleared</span></div><div><b>${run.stats.combatsWon}</b><span>combats won</span></div><div><b>${run.stats.turnsTotal}</b><span>turns taken</span></div><div><b>${run.stats.damageDealt}</b><span>damage dealt</span></div><div><b>${run.stats.damageTaken}</b><span>damage taken</span></div><div><b>${run.stats.biggestHit}</b><span>biggest hit</span></div><div><b>${run.stats.cardsPlayed}</b><span>cards played</span></div><div><b>${run.ledger.length}</b><span>ledger entries</span></div><div><b>${mins}:${secs}</b><span>time at sea</span></div><div><b>${run.deck.length}</b><span>cards in deck</span></div><div><b>${run.gold}</b><span>gold held</span></div></div><h3>Voyage ledger</h3>${ledgerRowsHtml(run)}<h3>Final deck</h3><div class="deck-list">${deckList}</div><h3>Relics</h3><div class="deck-list">${relicList}</div><div class="choice-row"><button class="big-btn primary" id="new-run-btn">New run — new seed</button><button class="big-btn" id="retry-btn">Retry seed ${run.seed}</button></div></div>`;
+const deckList=[...counts.entries()].sort().map(([n,k])=>`<span class="de">${n}${k>1?` ×${k}`:''}</span>`).join('');
+const relicList=run.relics.length?run.relics.map((id)=>`<span class="de">${RELICS[id].icon} ${RELICS[id].name}</span>`).join(''):'<span class="de">none</span>';
+const stat=(b,s)=>`<div><b>${b}</b><span>${s}</span></div>`;
+return`${topBarHtml(run)}<div class="ps sum"><h2 class="st ${won?'vt':'dt'}">${won?'THE FIRST BELL FALLS SILENT':'THE TIDE TAKES ANOTHER'}</h2><p class="sh">${won?`Voyage ${run.voyage||1} complete. End the run here, or Sail On into Voyage ${(run.voyage||1)+1}: foes +15% HP and +2 damage, your deck and relics kept, healed 30%.`:`Your run ended in Voyage ${run.voyage||1}, Act ${run.act} at isle ${run.stats.roomsCleared}. The sea keeps what it catches.`}</p><div class="sg">${stat(`Voyage ${run.voyage||1}`,`voyage reached · A${run.ascension}`)}${stat(run.stats.roomsCleared,'isles cleared')}${stat(run.stats.combatsWon,'combats won')}${stat(run.stats.turnsTotal,'turns taken')}${stat(run.stats.damageDealt,'damage dealt')}${stat(run.stats.damageTaken,'damage taken')}${stat(run.stats.biggestHit,'biggest hit')}${stat(run.stats.cardsPlayed,'cards played')}${stat(run.ledger.length,'ledger entries')}${stat(`${mins}:${secs}`,'time at sea')}${stat(run.deck.length,'cards in deck')}${stat(run.gold,'gold held')}</div><h3>Voyage ledger</h3>${ledgerRowsHtml(run)}<h3>Final deck</h3><div class="dl">${deckList}</div><h3>Relics</h3><div class="dl">${relicList}</div><div class="cr">${won?`<button class="bb pri" id="sail-on-btn">Sail On (Endless) — Voyage ${(run.voyage||1)+1}</button><button class="bb" id="new-run-btn">End Run</button>`:`<button class="bb pri" id="new-run-btn">New run — new seed</button>`}<button class="bb" id="retry-btn">Retry seed ${run.seed}</button></div></div>`;
 }
 export function deckOverlayHtml(run){
-const cards=run.deck.map((inst)=>`<div class="grid-card">${cardHtml(inst,{mini:true})}</div>`).join('');
-return`<div class="overlay" id="deck-overlay"><div class="overlay-panel"><h2>Your deck — ${run.deck.length} cards</h2><div class="card-grid">${cards}</div><button class="big-btn primary" id="deck-close-btn">Close (M)</button></div></div>`;
+const cards=run.deck.map((inst)=>`<div class="gc">${cardHtml(inst,{mini:true})}</div>`).join('');
+return`<div class="ov" id="deck-overlay"><div class="ovp"><h2>Your deck — ${run.deck.length} cards</h2><div class="cg">${cards}</div><button class="bb pri" id="deck-close-btn">Close (M)</button></div></div>`;
+}
+export const COMP_FILTERS=['All','sailor','witch','captain','gale','Retain','Scry','Forecast','Momentum','Echo','Splash','Thorns','Bank','Poison','Power'];
+export function compendiumHtml(seen,filter='All'){
+const entries=compendiumEntries(seen,filter);
+const seenCount=PLAYABLE.filter((id)=>seen.has(id)).length;
+const filters=COMP_FILTERS.map((f)=>{
+const label=CLASSES[f]?CLASSES[f].name:f;
+return`<button type="button" class="ab ${f===filter?'aon':''}" data-comp-filter="${f}" aria-pressed="${f===filter}">${label}</button>`;
+}).join('');
+const cards=entries.map((e)=>{
+if(!e.seen)return`<div class="gc"><div class="card mini tskl lkc" aria-label="Locked card, not yet encountered"><div class="cco">?</div><div class="cn">???</div><div class="ca">${motifSvg('fog')}</div><div class="cty">LOCKED</div><div class="ctx">Not yet encountered. Find it in a reward, shop, or event.</div></div></div>`;
+return`<div class="gc">${cardHtml({uid:0,id:e.id,upgraded:false},{mini:true})}</div>`;
+}).join('');
+return`<div class="ov" id="compendium-overlay"><div class="ovp cpp"><h2>Card compendium — ${PLAYABLE.length} cards · ${seenCount} seen</h2><p class="sh">Every playable card, from the card table. Filter by class or mechanic; unseen cards stay locked.</p><div class="cpf" role="group" aria-label="Compendium filters">${filters}</div><div class="cg cpg">${cards}</div><button class="bb pri" id="compendium-close-btn">Close (C)</button></div></div>`;
 }
