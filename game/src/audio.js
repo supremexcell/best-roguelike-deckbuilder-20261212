@@ -1,5 +1,4 @@
-// Procedural WebAudio: every sound is synthesized, no audio files.
-// The context starts on the first user gesture, per browser policy.
+// Procedural WebAudio: synthesized sounds, no audio files.
 let ctx=null;let master=null;let noiseBuffer=null;
 export function initAudio(){
 if(ctx)return;
@@ -22,10 +21,11 @@ function noise({dur=0.15,gain=0.4,freq=1200,q=1,delay=0,type='bandpass'}){
 if(!ctx)return;
 const t0=ctx.currentTime+delay;const src=ctx.createBufferSource();
 src.buffer=noiseBuffer;src.loop=true;
-const filter=ctx.createBiquadFilter();filter.type=type;filter.frequency.value=freq;filter.Q.value=q;
+const f=ctx.createBiquadFilter();f.type=type;f.frequency.value=freq;f.Q.value=q;
 const g=ctx.createGain();g.gain.setValueAtTime(gain,t0);g.gain.exponentialRampToValueAtTime(0.001,t0+dur);
-src.connect(filter).connect(g).connect(master);src.start(t0);src.stop(t0+dur+0.02);
+src.connect(f).connect(g).connect(master);src.start(t0);src.stop(t0+dur+0.02);
 }
+const seq=(notes,type,dur,gain,step)=>notes.forEach((fr,i)=>tone({type,from:fr,dur,gain,delay:step*i}));
 export const sfx={
 select(){tone({from:660,dur:0.06,gain:0.25});},
 playCard(){noise({dur:0.18,gain:0.5,freq:1800,q:0.8});},
@@ -37,7 +37,7 @@ coin(){tone({from:1320,dur:0.07,gain:0.3});tone({from:1760,dur:0.12,gain:0.3,del
 heal(){tone({from:523,dur:0.14,gain:0.3});tone({from:784,dur:0.2,gain:0.3,delay:0.09});},
 death(){tone({type:'triangle',from:300,to:60,dur:0.4,gain:0.5});},
 bell(){tone({from:196,dur:1.1,gain:0.5});tone({from:294,dur:0.8,gain:0.25});tone({from:587,dur:0.5,gain:0.12});},
-victory(){[523,659,784,1047].forEach((f,i)=>tone({from:f,dur:0.22,gain:0.32,delay:0.11*i}));},
-defeat(){[392,330,262,196].forEach((f,i)=>tone({type:'triangle',from:f,dur:0.3,gain:0.35,delay:0.16*i}));},
+victory(){seq([523,659,784,1047],'sine',0.22,0.32,0.11);},
+defeat(){seq([392,330,262,196],'triangle',0.3,0.35,0.16);},
 turn(){tone({from:440,to:554,dur:0.09,gain:0.2});},
 };
