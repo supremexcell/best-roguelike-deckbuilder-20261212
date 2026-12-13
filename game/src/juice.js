@@ -1,31 +1,29 @@
-// Juice by hand, following the game-littlejs patterns: trauma-squared screen
-// shake decaying at 1.8/s, brief hitstop on hits, a pooled particle burst,
-// and floating text. Juice only reads events; it never changes game state.
-const POOL_SIZE=500;
+// Juice by hand (game-littlejs patterns): trauma-squared shake
+// decaying 1.8/s, hitstop, pooled particles, floating text.
 export class Juice{
 constructor(stageEl,canvas,floaterLayer){
 this.stage=stageEl;this.canvas=canvas;this.ctx=canvas.getContext('2d');this.floaters=floaterLayer;
 this.reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 this.trauma=0;this.freezeUntil=0;this.particles=[];this.time=0;
-for(let i=0;i<POOL_SIZE;i+=1)this.particles.push({alive:false,x:0,y:0,vx:0,vy:0,life:0,maxLife:1,size:3,color:'#fff'});
+for(let i=0;i<500;i+=1)this.particles.push({alive:false,x:0,y:0,vx:0,vy:0,life:0,maxLife:1,size:3,color:'#fff'});
 }
-addTrauma(amount){if(this.reduced)return;this.trauma=Math.min(1,this.trauma+amount);}
-hitstop(seconds){if(this.reduced)return;this.freezeUntil=Math.max(this.freezeUntil,performance.now()+seconds*1000);}
+addTrauma(a){if(!this.reduced)this.trauma=Math.min(1,this.trauma+a);}
+hitstop(sec){if(!this.reduced)this.freezeUntil=Math.max(this.freezeUntil,performance.now()+sec*1000);}
 get frozen(){return performance.now()<this.freezeUntil;}
 burst(x,y,color,count=14,speed=220){
 if(this.reduced)count=Math.min(count,4);
 let spawned=0;
 for(const p of this.particles){
 if(p.alive)continue;
-const angle=Math.random()*Math.PI*2;const v=speed*(0.3+Math.random()*0.9);
-p.alive=true;p.x=x;p.y=y;p.vx=Math.cos(angle)*v;p.vy=Math.sin(angle)*v-60;
+const a=Math.random()*Math.PI*2;const v=speed*(0.3+Math.random()*0.9);
+p.alive=true;p.x=x;p.y=y;p.vx=Math.cos(a)*v;p.vy=Math.sin(a)*v-60;
 p.maxLife=0.35+Math.random()*0.4;p.life=p.maxLife;p.size=2+Math.random()*4;p.color=color;
 spawned+=1;if(spawned>=count)break;
 }
 }
 floater(x,y,text,cls='',freeze=false){
 const el=document.createElement('div');
-el.className=`floater ${cls}`;el.textContent=text;
+el.className=`fl ${cls}`;el.textContent=text;
 el.style.left=`${x}px`;el.style.top=`${y}px`;
 this.floaters.appendChild(el);
 if(freeze||this.reduced){
