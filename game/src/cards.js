@@ -1,11 +1,11 @@
-// Card pool: 64 playable + 1 curse. Rows are compact tuples parsed into
-// full definitions: id|name|cost|type|rarity|target|motif|fx|upFx|flags|
-// extra|upCost. Effect tokens: dN dmg (dNxH multi-hit), DN all, bN block,
-// v/w vuln/weak (V/W all), p/P poison, r draw, e energy, h heal, s str,
-// XN x-dmg, BN block-dmg, dd discard-draw, pw:name:N power, mN+P momentum,
-// mbN+P momentum block, ecP:F echo, spN/S splash, fcN forecast,
-// fdN forecast-draw, thN thorns, bkN bank, psN/S poison spread.
-// Flags: X exhaust, R retain, E ethereal, x xcost, U unplayable, O<fx> on-discard.
+// Card pool: 80 playable + 1 curse. Rows: id|name|cost|type|rarity|target|
+// motif|fx|upFx|flags|extra|upCost. Fx: dN dmg (dNxH multi), DN all, bN
+// block, v/w vuln/weak (V/W all), p/P poison, r draw, e energy, h heal,
+// s str, XN x-dmg, BN block-dmg, dd discard-draw, pw:name:N power, mN+P
+// momentum, mbN+P mom-block, ecP:F echo, spN/S splash, fcN forecast, fdN
+// forecast-draw, thN thorns, bkN bank, psN/S poison-spread, scN scry, dcN
+// discount. Flags: X exhaust, R retain, E ethereal, x xcost, U unplayable,
+// O<fx> on-discard.
 const RAW=[
 'harpoon|Harpoon Jab|1|a|s|e|harpoon|d6|d9',
 'brace|Brace|1|s|s|s|shield|b5|b8',
@@ -49,7 +49,7 @@ const RAW=[
 'reefspike|Reef Spike|2|a|u|e|bite|d9 p3|d12 p4',
 'slipstream|Slipstream|1|s|c|s|feather|b5 r1|b7 r1|R',
 'moonlitduel|Moonlit Duel|1|a|u|e|harpoon|d11|d15|E',
-'gathering|Gathering Squall|1|a|c|e|momentum|m4+2|m6+3||Combo: Forecast first, then strike.',
+'gathering|Gathering Squall|1|a|c|e|momentum|m4+2|m6+3||Combo: Forecast, then strike.',
 'secondgale|Second Gale|2|a|u|e|momentum|m6+2|m8+3||Momentum grows each card.',
 'ridingswell|Riding Swell|1|s|c|s|wave|mb3+2|mb5+2||Play cheap cards first.',
 'surgerider|Surge Rider|1|a|u|e|rip|m5+1 r1|m7+2 r1||Ride the turn you built.',
@@ -71,77 +71,67 @@ const RAW=[
 'hexbloom|Hexbloom|1|s|u|e|venom|ps4/2|ps6/3||Witch signature.',
 'keelbreaker|Keelbreaker|2|a|u|e|anchor|b4 B4|b6 B6||Captain signature.',
 'firsttoll|First Toll|2|a|r|a|thorn|D6 th2|D9 th3||The First Bell answers.',
+'heldtide|Held Tide|1|s|c|s|wave|b4 r1|b7 r1|R|Retain: keep it for the hard turn.',
+'patienthook|Patient Hook|1|a|c|e|hook|d5|d8|R|Retain: strike when it matters.',
+'anchorwatch|Anchor Watch|2|s|u|s|anchor|b6 s1|b9 s1|R|Retain: patience becomes Strength.',
+'gullseye|Gull\'s Eye|0|s|c|s|forecast|sc3|sc4|X|Scry: discard what you do not need.',
+'deepreading|Deep Reading|1|s|u|s|forecast|sc4 r1|sc5 r1||Scry, then draw into the plan.',
+'stormomen|Storm Omen|1|s|u|s|forecast|sc3 e1|sc4 e1||Scry for the surge turn.',
+'fatesquall|Fate Squall|2|a|u|e|gust|sc3 d8|sc3 d11||Scry, then strike.',
+'galedive|Gale Dive|1|s|u|s|feather|r2 dc1|r3 dc1||Diver signature: dive, discount, strike.',
+'crosswind|Crosswind|1|s|c|s|wind|r1 dc1|r2 dc1||Your next card costs less.',
+'skyhook|Skyhook|1|a|c|e|hook|d5 r1|d7 r1||Hit and keep moving.',
+'divingstrike|Diving Strike|2|a|u|e|feather|d9 r1|d13 r1||Combo: discount this, then draw.',
+'gustguard|Gust Guard|1|s|c|s|gust|b4 r1|b6 r1||Guard without stopping.',
+'tiderunner|Tide Runner|1|a|u|e|wave|d4 r2|d6 r2|X|Run the tide, spend the card.',
+'galewind|Gale Ledger|1|p|u|s|bank|pw:galewind:1|pw:galewind:1|||0',
+'secondbreath|Second Breath|1|s|r|s|wind|e1 r2|e2 r2|X|A second wind, once.',
+'windward|Windward Ward|2|s|u|s|ward|b8 r1|b12 r1||A wall that keeps your hand moving.',
 'soddenledger|Sodden Ledger|0|c|x|s|pool|||U|A waterlogged debt that clogs your hand.',
 ];
 const TY={a:'attack',s:'skill',p:'power',c:'curse'};
 const RA={s:'starter',c:'common',u:'uncommon',r:'rare',x:'curse'};
 const TG={e:'enemy',s:'self',a:'all'};
-const PW={stormheart:'gain 1 Strength',tidepool:'gain N Block',brineheart:'apply N Poison to ALL enemies',tidecaller:'draw 1 extra card',ironlung:'heal N HP'};
+const PW={stormheart:'gain 1 Strength',tidepool:'gain N Block',brineheart:'apply N Poison to ALL foes',tidecaller:'draw 1 extra card',ironlung:'heal N HP',galewind:'your first card costs N less'};
+const FXR=[[/^d(\d+)x(\d+)$/,(m)=>({k:'dmg',n:+m[1],hits:+m[2]})],[/^d(\d+)$/,(m)=>({k:'dmg',n:+m[1]})],[/^D(\d+)$/,(m)=>({k:'dmgAll',n:+m[1]})],[/^b(\d+)$/,(m)=>({k:'block',n:+m[1]})],[/^v(\d+)$/,(m)=>({k:'vuln',n:+m[1]})],[/^w(\d+)$/,(m)=>({k:'weak',n:+m[1]})],[/^V(\d+)$/,(m)=>({k:'vulnAll',n:+m[1]})],[/^W(\d+)$/,(m)=>({k:'weakAll',n:+m[1]})],[/^p(\d+)$/,(m)=>({k:'poison',n:+m[1]})],[/^P(\d+)$/,(m)=>({k:'poisonAll',n:+m[1]})],[/^r(\d+)$/,(m)=>({k:'draw',n:+m[1]})],[/^e(\d+)$/,(m)=>({k:'energy',n:+m[1]})],[/^h(\d+)$/,(m)=>({k:'heal',n:+m[1]})],[/^s(\d+)$/,(m)=>({k:'str',n:+m[1]})],[/^X(\d+)$/,(m)=>({k:'xDmg',n:+m[1]})],[/^B(\d+)$/,(m)=>({k:'blockDmg',n:+m[1]})],[/^dd(\d+)$/,(m)=>({k:'discardDraw',n:+m[1]})],[/^pw:(\w+):(\d+)$/,(m)=>({k:'power',power:m[1],n:+m[2]})],[/^m(\d+)\+(\d+)$/,(m)=>({k:'mom',n:+m[1],per:+m[2]})],[/^mb(\d+)\+(\d+)$/,(m)=>({k:'momBlock',n:+m[1],per:+m[2]})],[/^ec(\d+):(\d+)$/,(m)=>({k:'echo',pct:+m[1],n:+m[2]})],[/^sp(\d+)\/(\d+)$/,(m)=>({k:'splash',n:+m[1],s:+m[2]})],[/^fc(\d+)$/,(m)=>({k:'forecast',n:+m[1]})],[/^fd(\d+)$/,(m)=>({k:'forecastDraw',n:+m[1]})],[/^th(\d+)$/,(m)=>({k:'thorns',n:+m[1]})],[/^bk(\d+)$/,(m)=>({k:'bank',n:+m[1]})],[/^ps(\d+)\/(\d+)$/,(m)=>({k:'poisonSpread',n:+m[1],s:+m[2]})],[/^sc(\d+)$/,(m)=>({k:'scry',n:+m[1]})],[/^dc(\d+)$/,(m)=>({k:'discount',n:+m[1]})]];
 function parseFx(s){
 if(!s)return[];
 return s.split(' ').map((t)=>{
-let m;
-if((m=t.match(/^d(\d+)x(\d+)$/)))return{k:'dmg',n:+m[1],hits:+m[2]};
-if((m=t.match(/^d(\d+)$/)))return{k:'dmg',n:+m[1]};
-if((m=t.match(/^D(\d+)$/)))return{k:'dmgAll',n:+m[1]};
-if((m=t.match(/^b(\d+)$/)))return{k:'block',n:+m[1]};
-if((m=t.match(/^v(\d+)$/)))return{k:'vuln',n:+m[1]};
-if((m=t.match(/^w(\d+)$/)))return{k:'weak',n:+m[1]};
-if((m=t.match(/^V(\d+)$/)))return{k:'vulnAll',n:+m[1]};
-if((m=t.match(/^W(\d+)$/)))return{k:'weakAll',n:+m[1]};
-if((m=t.match(/^p(\d+)$/)))return{k:'poison',n:+m[1]};
-if((m=t.match(/^P(\d+)$/)))return{k:'poisonAll',n:+m[1]};
-if((m=t.match(/^r(\d+)$/)))return{k:'draw',n:+m[1]};
-if((m=t.match(/^e(\d+)$/)))return{k:'energy',n:+m[1]};
-if((m=t.match(/^h(\d+)$/)))return{k:'heal',n:+m[1]};
-if((m=t.match(/^s(\d+)$/)))return{k:'str',n:+m[1]};
-if((m=t.match(/^X(\d+)$/)))return{k:'xDmg',n:+m[1]};
-if((m=t.match(/^B(\d+)$/)))return{k:'blockDmg',n:+m[1]};
-if((m=t.match(/^dd(\d+)$/)))return{k:'discardDraw',n:+m[1]};
-if((m=t.match(/^pw:(\w+):(\d+)$/)))return{k:'power',power:m[1],n:+m[2]};
-if((m=t.match(/^m(\d+)\+(\d+)$/)))return{k:'mom',n:+m[1],per:+m[2]};
-if((m=t.match(/^mb(\d+)\+(\d+)$/)))return{k:'momBlock',n:+m[1],per:+m[2]};
-if((m=t.match(/^ec(\d+):(\d+)$/)))return{k:'echo',pct:+m[1],n:+m[2]};
-if((m=t.match(/^sp(\d+)\/(\d+)$/)))return{k:'splash',n:+m[1],s:+m[2]};
-if((m=t.match(/^fc(\d+)$/)))return{k:'forecast',n:+m[1]};
-if((m=t.match(/^fd(\d+)$/)))return{k:'forecastDraw',n:+m[1]};
-if((m=t.match(/^th(\d+)$/)))return{k:'thorns',n:+m[1]};
-if((m=t.match(/^bk(\d+)$/)))return{k:'bank',n:+m[1]};
-if((m=t.match(/^ps(\d+)\/(\d+)$/)))return{k:'poisonSpread',n:+m[1],s:+m[2]};
+for(const[re,fn]of FXR){const m=t.match(re);if(m)return fn(m);}
 return{k:'none',n:0};
 });
 }
-function fxText(e){
-switch(e.k){
-case'dmg':return e.hits?`Deal ${e.n} damage ${e.hits} times.`:`Deal ${e.n} damage.`;
-case'dmgAll':return`Deal ${e.n} damage to ALL enemies.`;
-case'block':return`Gain ${e.n} Block.`;
-case'vuln':return`Apply ${e.n} Vulnerable.`;
-case'weak':return`Apply ${e.n} Weak.`;
-case'vulnAll':return`Apply ${e.n} Vulnerable to ALL enemies.`;
-case'weakAll':return`Apply ${e.n} Weak to ALL enemies.`;
-case'poison':return`Apply ${e.n} Poison.`;
-case'poisonAll':return`Apply ${e.n} Poison to ALL enemies.`;
-case'draw':return`Draw ${e.n} card${e.n>1?'s':''}.`;
-case'energy':return`Gain ${e.n} Energy.`;
-case'heal':return`Heal ${e.n} HP.`;
-case'str':return`Gain ${e.n} Strength.`;
-case'xDmg':return`Spend all Energy. Deal ${e.n} damage per Energy spent.`;
-case'blockDmg':return e.n?`Deal damage equal to your Block +${e.n}.`:'Deal damage equal to your Block.';
-case'discardDraw':return`Discard your hand. Draw that many cards +${e.n}.`;
-case'power':return`POWER: at the start of your turn, ${PW[e.power].replace('N',e.n)}.`;
-case'mom':return`Momentum: deal ${e.n}, +${e.per} per card played.`;
-case'momBlock':return`Momentum: gain ${e.n} Block, +${e.per} per card played.`;
-case'echo':return`Echo: repeat previous damage at ${e.pct}% (or ${e.n}).`;
-case'splash':return`Deal ${e.n}; Splash ${e.s} to other foes.`;
-case'forecast':return`Forecast ${e.n}: reorder or discard one.`;
-case'forecastDraw':return`Then draw ${e.n} card${e.n>1?'s':''}.`;
-case'thorns':return`Gain ${e.n} Thorns.`;
-case'bank':return`Bank up to ${e.n} Energy each turn.`;
-case'poisonSpread':return`Apply ${e.n} Poison; spread ${e.s} to others.`;
-default:return'';
-}
-}
+const FXT={
+dmg:(e)=>e.hits?`Deal ${e.n} damage ${e.hits} times.`:`Deal ${e.n} damage.`,
+dmgAll:(e)=>`Deal ${e.n} damage to ALL foes.`,
+block:(e)=>`Gain ${e.n} Block.`,
+vuln:(e)=>`Apply ${e.n} Vulnerable.`,
+weak:(e)=>`Apply ${e.n} Weak.`,
+vulnAll:(e)=>`Apply ${e.n} Vulnerable to ALL foes.`,
+weakAll:(e)=>`Apply ${e.n} Weak to ALL foes.`,
+poison:(e)=>`Apply ${e.n} Poison.`,
+poisonAll:(e)=>`Apply ${e.n} Poison to ALL foes.`,
+draw:(e)=>`Draw ${e.n} card${e.n>1?'s':''}.`,
+energy:(e)=>`Gain ${e.n} Energy.`,
+heal:(e)=>`Heal ${e.n} HP.`,
+str:(e)=>`Gain ${e.n} Strength.`,
+xDmg:(e)=>`Spend all Energy. Deal ${e.n} damage per Energy spent.`,
+blockDmg:(e)=>e.n?`Deal damage equal to your Block +${e.n}.`:'Deal damage equal to your Block.',
+discardDraw:(e)=>`Discard your hand. Draw that many cards +${e.n}.`,
+power:(e)=>`POWER: at the start of your turn, ${PW[e.power].replace('N',e.n)}.`,
+mom:(e)=>`Momentum: deal ${e.n}, +${e.per} per card played.`,
+momBlock:(e)=>`Momentum: gain ${e.n} Block, +${e.per} per card played.`,
+echo:(e)=>`Echo: repeat previous damage at ${e.pct}% (or ${e.n}).`,
+splash:(e)=>`Deal ${e.n}; Splash ${e.s} to other foes.`,
+forecast:(e)=>`Forecast ${e.n}: reorder or discard one.`,
+forecastDraw:(e)=>`Then draw ${e.n} card${e.n>1?'s':''}.`,
+thorns:(e)=>`Gain ${e.n} Thorns.`,
+bank:(e)=>`Bank up to ${e.n} Energy each turn.`,
+poisonSpread:(e)=>`Apply ${e.n} Poison; spread ${e.s} to others.`,
+scry:(e)=>`Scry ${e.n}: look at the top ${e.n}, discard any.`,
+discount:(e)=>`Your next card costs ${e.n} less.`,
+};
+function fxText(e){return FXT[e.k]?FXT[e.k](e):'';}
 function buildText(fx,flags,extra,onDiscard){
 const parts=fx.map(fxText).filter(Boolean);
 if(onDiscard)parts.push(`When discarded, ${onDiscard.map(fxText).join(' ').replace(/^Gain/,'gain')}`);
@@ -169,9 +159,10 @@ CARDS[id]=def;
 }
 const rep=(id,n)=>Array(n).fill(id);
 export const CLASSES={
-sailor:{name:'Storm-Sailor',art:'sailor',hue:'#2ec4b6',passive:'First card each combat costs 1 less.',signature:'riptide',deck:[...rep('harpoon',4),...rep('brace',3),'riptide','saltward','lantern']},
+sailor:{name:'Storm-Sailor',art:'sailor',hue:'#2ec4b6',passive:'First card each turn costs 1 less.',signature:'riptide',deck:[...rep('harpoon',4),...rep('brace',3),'riptide','saltward','lantern']},
 witch:{name:'Reef Witch',art:'witch',hue:'#6fe08a',passive:'Poison ticks deal +1 damage.',signature:'hexbloom',deck:[...rep('harpoon',2),...rep('brace',3),...rep('brineflask',2),'venomtide','saltward','hexbloom']},
 captain:{name:'Iron Captain',art:'ironcap',hue:'#ffb35c',passive:'Start each combat with 6 Block.',signature:'keelbreaker',deck:[...rep('harpoon',3),...rep('brace',4),'saltward','ballast','keelbreaker']},
+gale:{name:'Gale Diver',art:'diver',hue:'#8fd0ff',passive:'First time you play 3 cards in a turn, draw 1.',signature:'galedive',deck:[...rep('harpoon',2),...rep('brace',3),'tailwind','galedive','skyhook','crosswind','saltward']},
 };
 let uidCounter=1;
 export function makeCard(id,upgraded=false){uidCounter+=1;return{uid:uidCounter,id,upgraded};}
@@ -196,3 +187,18 @@ if(!offers.includes(id))offers.push(id);
 return offers;
 }
 export function cardPrice(id){const r=CARDS[id].rarity;return r==='rare'?150:r==='uncommon'?85:50;}
+export const PLAYABLE=Object.keys(CARDS).filter((id)=>!CARDS[id].unplayable);
+const MECH=[['Retain',(d)=>d.retain],['Scry',(d)=>d.effects.some((e)=>e.k==='scry')],['Forecast',(d)=>d.effects.some((e)=>e.k==='forecast')],['Momentum',(d)=>d.effects.some((e)=>e.k==='mom'||e.k==='momBlock')],['Echo',(d)=>d.effects.some((e)=>e.k==='echo')],['Splash',(d)=>d.effects.some((e)=>e.k==='splash')],['Thorns',(d)=>d.effects.some((e)=>e.k==='thorns')],['Bank',(d)=>d.effects.some((e)=>e.k==='bank')],['Poison',(d)=>d.effects.some((e)=>e.k.startsWith('poison'))],['Power',(d)=>d.type==='power']];
+export function cardMechanics(def){return MECH.filter(([,f])=>f(def)).map(([n])=>n);}
+export function classCardIds(classId){
+const c=CLASSES[classId];if(!c)return[];
+return[...new Set([...c.deck,c.signature])];
+}
+export function compendiumEntries(seen=new Set(),filter='All'){
+const byClass=CLASSES[filter]?new Set(classCardIds(filter)):null;
+return PLAYABLE.filter((id)=>{
+if(filter==='All')return true;
+if(byClass)return byClass.has(id);
+return cardMechanics(CARDS[id]).includes(filter);
+}).map((id)=>({id,def:CARDS[id],seen:seen.has(id),mechanics:cardMechanics(CARDS[id])}));
+}
