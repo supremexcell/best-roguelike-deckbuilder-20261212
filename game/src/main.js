@@ -1,12 +1,11 @@
-// Boot, routing, input, animation. Logic lives in combat.js/run.js;
-// this file turns event queues into motion/sound and stages ?shot= scenes.
+// Boot, routing, input, animation, ?shot= staging. Logic: combat.js/run.js.
 import{STAGE_W,STAGE_H}from'./config.js';
 import{cardDef,makeCard,CARDS,CLASSES}from'./cards.js';
-import{createCombat,playCard,endTurn,autoPlayTurn,simulateCombat,livingEnemies,canPlay,forecastResolve}from'./combat.js';
+import{createCombat,playCard,endTurn,autoPlayTurn,simulateCombat,livingEnemies,canPlay,forecastResolve,scryToggle,scryResolve}from'./combat.js';
 import{intentDamage}from'./enemies.js';
-import{newRun,moveTo,nextNodes,startNodeCombat,applyCombatVictory,gainRelic,restHeal,restUpgrade,shopStock,treasureRelic,rollEvent,applyEventChoice,chooseNextNode,advanceAct,recordLedger}from'./run.js';
+import{newRun,moveTo,nextNodes,startNodeCombat,applyCombatVictory,gainRelic,restHeal,restUpgrade,shopStock,treasureRelic,rollEvent,applyEventChoice,chooseNextNode,advanceAct,startEndless,recordLedger}from'./run.js';
 import{newUi,handleCombatKey}from'./input.js';
-import{titleHtml,mapHtml,combatHtml,rewardHtml,restHtml,shopHtml,eventHtml,treasureHtml,summaryHtml,deckOverlayHtml,ledgerOverlayHtml}from'./render.js';
+import{titleHtml,mapHtml,combatHtml,rewardHtml,restHtml,shopHtml,eventHtml,treasureHtml,summaryHtml,deckOverlayHtml,ledgerOverlayHtml,compendiumHtml}from'./render.js';
 import{Juice}from'./juice.js';
 import{initAudio,sfx}from'./audio.js';
 const params=new URLSearchParams(location.search);
@@ -17,19 +16,29 @@ const scaleEl=document.getElementById('stage-scale');
 const screenEl=document.getElementById('screen');
 const juice=new Juice(stageEl,document.getElementById('fx-canvas'),document.getElementById('floater-layer'));
 if(SHOT)juice.reduced=true;
-function loadJson(key,fallback){try{const v=localStorage.getItem(key);return v?JSON.parse(v):fallback;}catch{return fallback;}}
+const $=(id)=>document.getElementById(id);
+const $$=(sel,root=screenEl)=>root.querySelectorAll(sel);
+const on=(el,fn)=>{if(el)el.addEventListener('click',fn);};
+function loadJson(key,fb){try{const v=localStorage.getItem(key);return v?JSON.parse(v):fb;}catch{return fb;}}
 function saveJson(key,value){try{localStorage.setItem(key,JSON.stringify(value));}catch{/* private mode */}}
 const settings=loadJson('tidebound-settings',{reduced:typeof matchMedia!=='undefined'&&matchMedia('(prefers-reduced-motion: reduce)').matches,bigText:false});
 let history=loadJson('tidebound-history',[]);
-const G={seed:BASE_SEED,ascension:loadJson('tidebound-ascension',0),classId:CLASSES[loadJson('tidebound-class','sailor')]?loadJson('tidebound-class','sailor'):'sailor',run:null,combat:null,screen:'title',reward:null,stock:null,event:null,eventResult:null,treasure:null,eventCombat:false,shopRemoving:false,restUpgrading:false,deckOpen:false,ledgerOpen:false,recorded:false,startTime:0,ui:newUi()};
+const seenCards=new Set(loadJson('tidebound-seen',[]));
+function markSeen(ids){
+let changed=false;
+for(const id of ids)if(id&&!seenCards.has(id)){seenCards.add(id);changed=true;}
+if(changed)saveJson('tidebound-seen',[...seenCards]);
+}
+const savedClass=loadJson('tidebound-class','sailor');
+const G={seed:BASE_SEED,ascension:loadJson('tidebound-ascension',0),classId:CLASSES[savedClass]?savedClass:'sailor',run:null,combat:null,screen:'title',reward:null,stock:null,event:null,eventResult:null,treasure:null,eventCombat:false,shopRemoving:false,restUpgrading:false,deckOpen:false,ledgerOpen:false,compendiumOpen:false,compFilter:'All',recorded:false,startTime:0,ui:newUi()};
 function applySettings(){
-document.body.classList.toggle('reduced-motion',!!settings.reduced);
-document.body.classList.toggle('big-text',!!settings.bigText);
+document.body.classList.toggle('rm',!!settings.reduced);
+document.body.classList.toggle('bt',!!settings.bigText);
 juice.reduced=!!settings.reduced||!!SHOT;
 saveJson('tidebound-settings',settings);
 }
 applySettings();
-function announce(msg){const el=document.getElementById('announcer');if(el)el.textContent=msg;}
+function announce(msg){const el=$('announcer');if(el)el.textContent=msg;}
 function intentSummary(){
 if(!G.combat)return'';
 return livingEnemies(G.combat).map((e)=>`${e.name}: ${e.intent?e.intent.kind:'waiting'}`).join('. ');
@@ -52,34 +61,42 @@ window.addEventListener('pointerdown',()=>initAudio(),{once:true});
 const sleep=(ms)=>new Promise((r)=>setTimeout(r,ms));
 function centerOf(el){
 const s=Number(scaleEl.dataset.scale||1);
-const stageRect=stageEl.getBoundingClientRect();const r=el.getBoundingClientRect();
-return{x:(r.left+r.width/2-stageRect.left)/s,y:(r.top+r.height/2-stageRect.top)/s};
+const sr=stageEl.getBoundingClientRect();const r=el.getBoundingClientRect();
+return{x:(r.left+r.width/2-sr.left)/s,y:(r.top+r.height/2-sr.top)/s};
 }
-function enemyEl(uid){return screenEl.querySelector(`.enemy-unit[data-uid="${uid}"] .enemy-portrait`)||screenEl.querySelector(`.enemy-unit[data-uid="${uid}"]`);}
+const enemyEl=(uid)=>screenEl.querySelector(`.eu[data-uid="${uid}"] .ep`)||screenEl.querySelector(`.eu[data-uid="${uid}"]`);
+const playerEl=()=>screenEl.querySelector('.pp');
 function mount(html){
 screenEl.innerHTML=html;
-const deckBtn=document.getElementById('deck-btn');
-if(deckBtn)deckBtn.addEventListener('click',()=>toggleDeck(true));
-const ledgerBtn=document.getElementById('ledger-btn');
-if(ledgerBtn)ledgerBtn.addEventListener('click',()=>toggleLedger(true));
+on($('deck-btn'),()=>toggleDeck(true));
+on($('ledger-btn'),()=>toggleLedger(true));
 }
 function toggleDeck(open){
-const existing=document.getElementById('deck-overlay');
-if(existing)existing.remove();
+const ex=$('deck-overlay');if(ex)ex.remove();
 G.deckOpen=open&&!!G.run;
 if(G.deckOpen){
 stageEl.insertAdjacentHTML('beforeend',deckOverlayHtml(G.run));
-document.getElementById('deck-close-btn').addEventListener('click',()=>toggleDeck(false));
+on($('deck-close-btn'),()=>toggleDeck(false));
 }
 }
 function toggleLedger(open){
-const existing=document.getElementById('ledger-overlay');
-if(existing)existing.remove();
+const ex=$('ledger-overlay');if(ex)ex.remove();
 G.ledgerOpen=open&&!!G.run;
 if(G.ledgerOpen){
 stageEl.insertAdjacentHTML('beforeend',ledgerOverlayHtml(G.run));
-document.getElementById('ledger-close-btn').addEventListener('click',()=>toggleLedger(false));
+on($('ledger-close-btn'),()=>toggleLedger(false));
 announce(`Voyage ledger: ${G.run.ledger.length} combats recorded.`);
+}
+}
+function toggleCompendium(open,filter){
+const ex=$('compendium-overlay');if(ex)ex.remove();
+if(filter)G.compFilter=filter;
+G.compendiumOpen=open;
+if(G.compendiumOpen){
+stageEl.insertAdjacentHTML('beforeend',compendiumHtml(seenCards,G.compFilter));
+on($('compendium-close-btn'),()=>toggleCompendium(false));
+$$('[data-comp-filter]',stageEl).forEach((el)=>on(el,()=>toggleCompendium(true,el.dataset.compFilter)));
+announce(`Card compendium: ${seenCards.size} cards seen.`);
 }
 }
 function dailySeed(){
@@ -89,24 +106,22 @@ return Number(`${d.getUTCFullYear()}${String(d.getUTCMonth()+1).padStart(2,'0')}
 function showTitle(){
 G.screen='title';
 mount(titleHtml({seed:G.seed,ascension:G.ascension,settings,history,classId:G.classId}));
-document.getElementById('start-btn').addEventListener('click',()=>startRun(G.seed));
-document.getElementById('daily-btn').addEventListener('click',()=>{G.seed=dailySeed();startRun(G.seed);});
-document.getElementById('seed-btn').addEventListener('click',()=>{G.seed=(G.seed+1)>>>0;showTitle();});
-document.getElementById('seed-use-btn').addEventListener('click',()=>{
-const v=Number(document.getElementById('seed-input').value);
+on($('start-btn'),()=>startRun(G.seed));
+on($('daily-btn'),()=>{G.seed=dailySeed();startRun(G.seed);});
+on($('seed-btn'),()=>{G.seed=(G.seed+1)>>>0;showTitle();});
+on($('seed-use-btn'),()=>{
+const v=Number($('seed-input').value);
 if(Number.isFinite(v)&&v>=0){G.seed=v>>>0;showTitle();}
 });
-screenEl.querySelectorAll('[data-class]').forEach((el)=>{
-el.addEventListener('click',()=>{G.classId=el.dataset.class;saveJson('tidebound-class',G.classId);sfx.select();showTitle();});
-});
-screenEl.querySelectorAll('[data-asc]').forEach((el)=>{
-el.addEventListener('click',()=>{G.ascension=Number(el.dataset.asc);saveJson('tidebound-ascension',G.ascension);showTitle();});
-});
-document.getElementById('motion-toggle').addEventListener('click',()=>{settings.reduced=!settings.reduced;applySettings();showTitle();});
-document.getElementById('text-toggle').addEventListener('click',()=>{settings.bigText=!settings.bigText;applySettings();showTitle();});
+$$('[data-class]').forEach((el)=>on(el,()=>{G.classId=el.dataset.class;saveJson('tidebound-class',G.classId);sfx.select();showTitle();}));
+$$('[data-asc]').forEach((el)=>on(el,()=>{G.ascension=Number(el.dataset.asc);saveJson('tidebound-ascension',G.ascension);showTitle();}));
+on($('compendium-btn'),()=>toggleCompendium(true));
+on($('motion-toggle'),()=>{settings.reduced=!settings.reduced;applySettings();showTitle();});
+on($('text-toggle'),()=>{settings.bigText=!settings.bigText;applySettings();showTitle();});
 }
 function startRun(seed){
 G.run=newRun(seed,G.ascension,G.classId);
+markSeen(G.run.deck.map((c)=>c.id));
 G.recorded=false;G.startTime=Date.now();
 announce(`Act 1. ${G.run.map.chartName}. ${CLASSES[G.classId].name}. Choose your first isle.`);
 showMap();
@@ -114,9 +129,7 @@ showMap();
 function showMap(){
 G.screen='map';G.combat=null;G.ui=newUi();
 mount(mapHtml(G.run));
-screenEl.querySelectorAll('.map-node.reachable').forEach((el)=>{
-el.addEventListener('click',()=>enterNode(el.dataset.node));
-});
+$$('.mn.rch').forEach((el)=>on(el,()=>enterNode(el.dataset.node)));
 }
 function enterNode(nodeId){
 const node=moveTo(G.run,nodeId);
@@ -138,49 +151,48 @@ if(node.type==='boss')sfx.bell();
 showBanner(node.type==='boss'?G.run.map.bossName:'YOUR TURN');
 announce(`Combat at ${node.name||'the isle'}. ${intentSummary()}. Your turn.`);
 }
-function renderCombat(){mount(combatHtml(G.run,G.combat,G.ui));bindCombat();}
+function renderCombat(){markSeen(G.combat.hand.map((c)=>c.id));mount(combatHtml(G.run,G.combat,G.ui));bindCombat();}
 function bindCombat(){
-screenEl.querySelectorAll('[data-hand]').forEach((el)=>{el.addEventListener('click',()=>onCardClick(Number(el.dataset.hand)));});
-screenEl.querySelectorAll('.enemy-unit').forEach((el)=>{
-el.addEventListener('click',()=>{if(G.ui.targeting&&G.ui.selectedIndex>=0)playFlow(G.ui.selectedIndex,Number(el.dataset.uid));});
-});
-screenEl.querySelectorAll('[data-fc-top]').forEach((el)=>{el.addEventListener('click',()=>{if(forecastResolve(G.combat,Number(el.dataset.fcTop),false)){sfx.select();renderCombat();}});});
-screenEl.querySelectorAll('[data-fc-drop]').forEach((el)=>{el.addEventListener('click',()=>{if(forecastResolve(G.combat,Number(el.dataset.fcDrop),true)){sfx.select();renderCombat();}});});
-const endBtn=document.getElementById('end-turn-btn');
-if(endBtn)endBtn.addEventListener('click',endTurnFlow);
+$$('[data-hand]').forEach((el)=>on(el,()=>onCardClick(Number(el.dataset.hand))));
+$$('.eu').forEach((el)=>on(el,()=>{if(G.ui.targeting&&G.ui.selectedIndex>=0)playFlow(G.ui.selectedIndex,Number(el.dataset.uid));}));
+$$('[data-fc-top]').forEach((el)=>on(el,()=>{if(forecastResolve(G.combat,Number(el.dataset.fcTop),false)){sfx.select();renderCombat();}}));
+$$('[data-fc-drop]').forEach((el)=>on(el,()=>{if(forecastResolve(G.combat,Number(el.dataset.fcDrop),true)){sfx.select();renderCombat();}}));
+$$('[data-scry-toggle]').forEach((el)=>on(el,()=>{if(scryToggle(G.combat,Number(el.dataset.scryToggle))){sfx.select();renderCombat();}}));
+on($('scry-confirm-btn'),()=>{if(scryResolve(G.combat)){sfx.select();renderCombat();}});
+on($('end-turn-btn'),endTurnFlow);
 }
 function showBanner(text){
-const banner=document.getElementById('turn-banner');
-if(!banner)return;
-banner.textContent=text;
-banner.classList.remove('show');
-void banner.offsetWidth;
-banner.classList.add('show');
+const b=$('turn-banner');
+if(!b)return;
+b.textContent=text;
+b.classList.remove('show');
+void b.offsetWidth;
+b.classList.add('show');
 }
 function onCardClick(index){
 if(G.ui.animating||G.combat.phase!=='player')return;
 const inst=G.combat.hand[index];
 if(!inst)return;
-const def=cardDef(inst);G.ui.focusIndex=index;
+const d=cardDef(inst);G.ui.focusIndex=index;
 if(!canPlay(G.combat,inst)){sfx.select();renderCombat();return;}
 sfx.select();
-if(def.target==='enemy'&&livingEnemies(G.combat).length>1){
+if(d.target==='enemy'&&livingEnemies(G.combat).length>1){
 G.ui.selectedIndex=index;G.ui.targeting=true;G.ui.targetIndex=0;
 renderCombat();
-announce(`${def.name} selected. Aiming at ${livingEnemies(G.combat)[0].name}. Arrow keys change target, Enter plays.`);
+announce(`${d.name} selected. Aiming at ${livingEnemies(G.combat)[0].name}. Arrow keys change target, Enter plays.`);
 return;
 }
-const target=def.target==='enemy'?livingEnemies(G.combat)[0]:null;
-playFlow(index,target?target.uid:null);
+const t=d.target==='enemy'?livingEnemies(G.combat)[0]:null;
+playFlow(index,t?t.uid:null);
 }
 async function flyCard(fromEl,toEl){
 if(!fromEl||!toEl||juice.reduced)return;
 const s=Number(scaleEl.dataset.scale||1);
-const stageRect=stageEl.getBoundingClientRect();const r=fromEl.getBoundingClientRect();
+const sr=stageEl.getBoundingClientRect();const r=fromEl.getBoundingClientRect();
 const clone=fromEl.cloneNode(true);
-clone.classList.add('card-flying');
-clone.style.left=`${(r.left-stageRect.left)/s}px`;
-clone.style.top=`${(r.top-stageRect.top)/s}px`;
+clone.classList.add('cfly');
+clone.style.left=`${(r.left-sr.left)/s}px`;
+clone.style.top=`${(r.top-sr.top)/s}px`;
 clone.style.width=`${r.width/s}px`;
 stageEl.appendChild(clone);
 const from=centerOf(fromEl);const to=centerOf(toEl);
@@ -188,19 +200,25 @@ const anim=clone.animate([{transform:'translate(0,0) scale(1)',opacity:1},{trans
 await anim.finished.catch(()=>{});
 clone.remove();
 }
+function floatAt(el,text,cls,dy=-30){
+if(!el)return;
+const c=centerOf(el);
+juice.floater(c.x,c.y+dy,text,cls);
+}
+function flashEl(el,cls='hfl',ms=200){
+if(!el)return;
+el.classList.add(cls);setTimeout(()=>el.classList.remove(cls),ms);
+}
 async function animateEvents(events,pace=1){
 for(const ev of events){
 if(ev.t==='hit'){
 const foe=G.combat.enemies.find((e)=>e.uid===ev.uid);
 announce(ev.hpLoss>0?`${foe?foe.name:'Enemy'} takes ${ev.hpLoss} damage.`:`${foe?foe.name:'Enemy'} blocked the hit.`);
 const el=enemyEl(ev.uid);
-if(el){
-const c=centerOf(el);
-juice.floater(c.x,c.y-30,ev.hpLoss>0?`-${ev.hpLoss}`:'BLOCKED',ev.hpLoss>=12?'floater-big':'floater-dmg');
-if(ev.blocked>0)juice.floater(c.x,c.y+14,`⛨ ${ev.blocked}`,'floater-block');
-juice.burst(c.x,c.y,'#ff6b5e',ev.hpLoss>=12?22:12);
-el.classList.add('hit-flash');setTimeout(()=>el.classList.remove('hit-flash'),200);
-}
+floatAt(el,ev.hpLoss>0?`-${ev.hpLoss}`:'BLOCKED',ev.hpLoss>=12?'flb':'fld');
+if(ev.blocked>0)floatAt(el,`⛨ ${ev.blocked}`,'flk',14);
+if(el){const c=centerOf(el);juice.burst(c.x,c.y,'#ff6b5e',ev.hpLoss>=12?22:12);}
+flashEl(el);
 juice.addTrauma(ev.hpLoss>=12?0.35:0.18);juice.hitstop(ev.hpLoss>=12?0.07:0.03);
 if(ev.hpLoss>=12)sfx.bigHit();else sfx.hit();
 await sleep(210*pace);
@@ -208,49 +226,45 @@ await sleep(210*pace);
 const foe=G.combat.enemies.find((e)=>e.uid===ev.uid);
 announce(`Thorns: ${foe?foe.name:'Enemy'} takes ${ev.hpLoss} damage.`);
 const el=enemyEl(ev.uid);
-if(el){const c=centerOf(el);juice.floater(c.x,c.y-30,`-${ev.hpLoss} THORNS`,'floater-dmg');juice.burst(c.x,c.y,'#3ddc84',10);}
+floatAt(el,`-${ev.hpLoss} THORNS`,'fld');
+if(el){const c=centerOf(el);juice.burst(c.x,c.y,'#3ddc84',10);}
 sfx.hit();await sleep(180*pace);
 }else if(ev.t==='playerHit'||ev.t==='thornsPlayer'){
 announce(ev.hpLoss>0?`You take ${ev.hpLoss} damage. ${G.combat.player.hp} HP left.`:'Your Block absorbed the hit.');
-const el=screenEl.querySelector('.player-portrait');
-if(el){
-const c=centerOf(el);
-juice.floater(c.x,c.y-30,ev.hpLoss>0?`-${ev.hpLoss}`:'BLOCKED','floater-player');
-if(ev.blocked>0)juice.floater(c.x,c.y+14,`⛨ ${ev.blocked}`,'floater-block');
-el.classList.add('hit-flash');setTimeout(()=>el.classList.remove('hit-flash'),200);
-}
+const el=playerEl();
+floatAt(el,ev.hpLoss>0?`-${ev.hpLoss}`:'BLOCKED','flp');
+if(ev.blocked>0)floatAt(el,`⛨ ${ev.blocked}`,'flk',14);
+flashEl(el);
 if(ev.hpLoss>0){stageEl.classList.add('hurt');setTimeout(()=>stageEl.classList.remove('hurt'),260);juice.addTrauma(0.3);sfx.hit();}
 else sfx.block();
 await sleep(230*pace);
 }else if(ev.t==='block'){
 if(ev.who==='player')announce(`Block ${G.combat.player.block}.`);
-const el=ev.who==='player'?screenEl.querySelector('.player-portrait'):enemyEl(ev.uid);
-if(el){const c=centerOf(el);juice.floater(c.x,c.y-24,`⛨ +${ev.amount}`,'floater-block');}
+floatAt(ev.who==='player'?playerEl():enemyEl(ev.uid),`⛨ +${ev.amount}`,'flk',-24);
 sfx.block();await sleep(120*pace);
 }else if(ev.t==='poison'||ev.t==='poisonTick'){
-const el=ev.who==='player'?screenEl.querySelector('.player-portrait'):enemyEl(ev.uid);
-if(el){const c=centerOf(el);juice.floater(c.x,c.y-24,`☠ ${ev.amount}`,'floater-poison');juice.burst(c.x,c.y,'#3ddc84',8,120);}
+const el=ev.who==='player'?playerEl():enemyEl(ev.uid);
+floatAt(el,`☠ ${ev.amount}`,'fls',-24);
+if(el){const c=centerOf(el);juice.burst(c.x,c.y,'#3ddc84',8,120);}
 sfx.poison();await sleep(140*pace);
 }else if(ev.t==='debuff'||ev.t==='playerDebuff'){
-const el=ev.t==='playerDebuff'?screenEl.querySelector('.player-portrait'):enemyEl(ev.uid);
-if(el){const c=centerOf(el);juice.floater(c.x,c.y-24,`${ev.kind==='vuln'?'VULN':'WEAK'} +${ev.amount}`,'floater-debuff');}
+floatAt(ev.t==='playerDebuff'?playerEl():enemyEl(ev.uid),`${ev.kind==='vuln'?'VULN':'WEAK'} +${ev.amount}`,'flf',-24);
 await sleep(120*pace);
 }else if(ev.t==='heal'||ev.t==='regen'){
-const el=ev.t==='regen'?enemyEl(ev.uid):screenEl.querySelector('.player-portrait');
-if(el){const c=centerOf(el);juice.floater(c.x,c.y-24,`+${ev.amount} HP`,'floater-heal');}
+floatAt(ev.t==='regen'?enemyEl(ev.uid):playerEl(),`+${ev.amount} HP`,'flh',-24);
 sfx.heal();await sleep(140*pace);
 }else if(ev.t==='death'){
 const el=enemyEl(ev.uid);
 if(el){const c=centerOf(el);juice.burst(c.x,c.y,'#cfeef5',26,280);}
 sfx.death();await sleep(240*pace);
 }else if(ev.t==='enemyAct'){
-const el=enemyEl(ev.uid);
-if(el){el.classList.add('acting');setTimeout(()=>el.classList.remove('acting'),240);}
+flashEl(enemyEl(ev.uid),'act',240);
 await sleep(150*pace);
 }else if(ev.t==='charge'){sfx.bell();await sleep(200*pace);}
 else if(ev.t==='power'){
-const el=screenEl.querySelector('.player-portrait');
-if(el){const c=centerOf(el);juice.burst(c.x,c.y,'#9b7ede',18,180);juice.floater(c.x,c.y-30,'POWER!','floater-power');}
+const el=playerEl();
+if(el){const c=centerOf(el);juice.burst(c.x,c.y,'#9b7ede',18,180);}
+floatAt(el,'POWER!','flw');
 sfx.heal();await sleep(160*pace);
 }else if(ev.t==='surge'){
 showBanner(ev.kind==='high'?'HIGH TIDE':'LOW TIDE');
@@ -258,6 +272,16 @@ announce(ev.kind==='high'?'High tide: you gain 1 Strength, enemies deal 2 more d
 sfx.bell();await sleep(320*pace);
 }else if(ev.t==='forecast'){announce('Forecast: choose a card to put on top of your deck, or discard one.');sfx.select();await sleep(120*pace);}
 else if(ev.t==='forecastResolve'){sfx.select();await sleep(80*pace);}
+else if(ev.t==='scry'){announce('Scry: choose cards to discard. The rest stay on top in shown order.');sfx.select();await sleep(120*pace);}
+else if(ev.t==='scryResolve'){announce(`Scry done: ${ev.discarded} discarded, ${ev.kept} kept on top.`);sfx.select();await sleep(80*pace);}
+else if(ev.t==='discount'){announce(`Your next card costs ${ev.amount} less.`);await sleep(80*pace);}
+else if(ev.t==='galeDraw'){
+announce(`Gale Diver: three cards played, draw ${ev.amount}.`);
+const el=playerEl();
+floatAt(el,'GALE DRAW!','flw');
+if(el){const c=centerOf(el);juice.burst(c.x,c.y,'#8fd0ff',12,160);}
+sfx.heal();await sleep(140*pace);
+}
 else if(ev.t==='bank'){announce(`Bank set: unspent Energy up to ${ev.amount} carries over.`);await sleep(80*pace);}
 else if(ev.t==='thornsGain'){announce(`Thorns ${G.combat.player.thorns}: attackers take damage.`);await sleep(80*pace);}
 else if(ev.t==='summon'){sfx.poison();await sleep(160*pace);}
@@ -266,7 +290,7 @@ else if(ev.t==='summon'){sfx.poison();await sleep(160*pace);}
 async function playFlow(handIndex,targetUid){
 if(G.ui.animating)return;
 const cardEl=screenEl.querySelector(`[data-hand="${handIndex}"]`);
-const targetEl=targetUid?enemyEl(targetUid):screenEl.querySelector('.player-portrait');
+const targetEl=targetUid?enemyEl(targetUid):playerEl();
 G.ui.animating=true;G.ui.targeting=false;G.ui.selectedIndex=-1;
 const before=G.combat.events.length;
 const ok=playCard(G.combat,handIndex,targetUid);
@@ -313,38 +337,36 @@ showSummary();
 }
 function showReward(){
 G.screen='reward';
+markSeen(G.reward.cards);
 mount(rewardHtml(G.run,G.reward));
-const claim=document.getElementById('claim-relic-btn');
-if(claim)claim.addEventListener('click',()=>{gainRelic(G.run,G.reward.relic);G.reward.relic=null;sfx.coin();showReward();});
+on($('claim-relic-btn'),()=>{gainRelic(G.run,G.reward.relic);G.reward.relic=null;sfx.coin();showReward();});
 const finishReward=()=>{
 if(G.reward.actCleared){advanceAct(G.run);announce(`Act ${G.run.act}. ${G.run.map.chartName}. ${G.run.map.bossName} waits.`);}
 showMap();
 };
-screenEl.querySelectorAll('[data-reward]').forEach((el)=>{
-el.addEventListener('click',()=>{
+$$('[data-reward]').forEach((el)=>on(el,()=>{
 const id=G.reward.cards[Number(el.dataset.reward)];
 G.run.deck.push(makeCard(id));sfx.coin();finishReward();
-});
-});
-document.getElementById('skip-reward-btn').addEventListener('click',finishReward);
+}));
+on($('skip-reward-btn'),finishReward);
 }
 function showRest(){
 G.screen='rest';
 mount(restHtml(G.run,G.restUpgrading));
 if(G.restUpgrading){
-screenEl.querySelectorAll('[data-upgrade]').forEach((el)=>{el.addEventListener('click',()=>{restUpgrade(G.run,Number(el.dataset.upgrade));sfx.heal();showMap();});});
-document.getElementById('rest-back-btn').addEventListener('click',()=>{G.restUpgrading=false;showRest();});
+$$('[data-upgrade]').forEach((el)=>on(el,()=>{restUpgrade(G.run,Number(el.dataset.upgrade));sfx.heal();showMap();}));
+on($('rest-back-btn'),()=>{G.restUpgrading=false;showRest();});
 }else{
-document.getElementById('rest-heal-btn').addEventListener('click',()=>{restHeal(G.run);sfx.heal();showMap();});
-document.getElementById('rest-upgrade-btn').addEventListener('click',()=>{G.restUpgrading=true;showRest();});
+on($('rest-heal-btn'),()=>{restHeal(G.run);sfx.heal();showMap();});
+on($('rest-upgrade-btn'),()=>{G.restUpgrading=true;showRest();});
 }
 }
 function showShop(){
 G.screen='shop';
+markSeen(G.stock.cards.map((c)=>c.id));
 mount(shopHtml(G.run,G.stock,G.shopRemoving));
 if(G.shopRemoving){
-screenEl.querySelectorAll('[data-remove]').forEach((el)=>{
-el.addEventListener('click',()=>{
+$$('[data-remove]').forEach((el)=>on(el,()=>{
 const uid=Number(el.dataset.remove);
 const idx=G.run.deck.findIndex((c)=>c.uid===uid);
 if(idx>=0&&G.run.gold>=G.stock.removePrice){
@@ -352,31 +374,25 @@ G.run.deck.splice(idx,1);G.run.gold-=G.stock.removePrice;G.run.removals+=1;
 G.stock.removePrice=75+G.run.removals*25;sfx.coin();
 }
 G.shopRemoving=false;showShop();
-});
-});
-document.getElementById('shop-back-btn').addEventListener('click',()=>{G.shopRemoving=false;showShop();});
+}));
+on($('shop-back-btn'),()=>{G.shopRemoving=false;showShop();});
 return;
 }
-screenEl.querySelectorAll('[data-buy]').forEach((el)=>{
-el.addEventListener('click',()=>{
+$$('[data-buy]').forEach((el)=>on(el,()=>{
 const item=G.stock.cards[Number(el.dataset.buy)];
 if(!item.sold&&G.run.gold>=item.price){G.run.gold-=item.price;item.sold=true;G.run.deck.push(makeCard(item.id));sfx.coin();showShop();}
-});
-});
-const buyRelic=document.getElementById('buy-relic-btn');
-if(buyRelic)buyRelic.addEventListener('click',()=>{
+}));
+on($('buy-relic-btn'),()=>{
 if(G.stock.relic&&!G.stock.relic.sold&&G.run.gold>=G.stock.relic.price){G.run.gold-=G.stock.relic.price;G.stock.relic.sold=true;gainRelic(G.run,G.stock.relic.id);sfx.coin();showShop();}
 });
-const removeBtn=document.getElementById('shop-remove-btn');
-if(removeBtn)removeBtn.addEventListener('click',()=>{G.shopRemoving=true;showShop();});
-document.getElementById('shop-leave-btn').addEventListener('click',showMap);
+on($('shop-remove-btn'),()=>{G.shopRemoving=true;showShop();});
+on($('shop-leave-btn'),showMap);
 }
 function showEvent(){
 G.screen='event';
 mount(eventHtml(G.run,G.event,G.eventResult));
-if(G.eventResult){document.getElementById('event-continue-btn').addEventListener('click',showMap);return;}
-screenEl.querySelectorAll('[data-event-choice]').forEach((el)=>{
-el.addEventListener('click',()=>{
+if(G.eventResult){on($('event-continue-btn'),showMap);return;}
+$$('[data-event-choice]').forEach((el)=>on(el,()=>{
 const result=applyEventChoice(G.run,G.event,Number(el.dataset.eventChoice));
 if(result.combat==='elite'){
 G.eventCombat=true;
@@ -385,13 +401,12 @@ beginCombat({...node,type:'elite'});
 return;
 }
 G.eventResult=result;showEvent();
-});
-});
+}));
 }
 function showTreasure(){
 G.screen='treasure';
 mount(treasureHtml(G.run,G.treasure));
-document.getElementById('treasure-claim-btn').addEventListener('click',()=>{
+on($('treasure-claim-btn'),()=>{
 if(G.treasure)gainRelic(G.run,G.treasure);else G.run.gold+=60;
 sfx.coin();showMap();
 });
@@ -405,28 +420,39 @@ saveJson('tidebound-history',history);
 }
 const elapsed=Math.max(0,Math.floor((Date.now()-G.startTime)/1000));
 mount(summaryHtml(G.run,elapsed));
-document.getElementById('new-run-btn').addEventListener('click',()=>{G.seed=(Math.random()*0xffffffff)>>>0;startRun(G.seed);});
-document.getElementById('retry-btn').addEventListener('click',()=>startRun(G.run.seed));
+on($('sail-on-btn'),()=>{
+startEndless(G.run);
+G.recorded=false;
+announce(`Endless Voyage ${G.run.voyage}. Foes are stronger. Your deck and relics sail with you.`);
+showMap();
+});
+on($('new-run-btn'),()=>{G.seed=(Math.random()*0xffffffff)>>>0;startRun(G.seed);});
+on($('retry-btn'),()=>startRun(G.run.seed));
 }
 window.addEventListener('keydown',(e)=>{
 if(e.target&&e.target.tagName==='INPUT')return;
 if(e.key==='m'||e.key==='M'){toggleDeck(!G.deckOpen);return;}
 if(e.key==='l'||e.key==='L'){toggleLedger(!G.ledgerOpen);return;}
+if(e.key==='c'||e.key==='C'){toggleCompendium(!G.compendiumOpen);return;}
 if(e.key==='Escape'&&G.deckOpen){toggleDeck(false);return;}
 if(e.key==='Escape'&&G.ledgerOpen){toggleLedger(false);return;}
+if(e.key==='Escape'&&G.compendiumOpen){toggleCompendium(false);return;}
 if(G.screen==='map'&&(e.key==='Enter'||e.key===' ')){
-const focused=document.activeElement;
-if(focused&&focused.dataset&&focused.dataset.node){e.preventDefault();enterNode(focused.dataset.node);return;}
+const f=document.activeElement;
+if(f&&f.dataset&&f.dataset.node){e.preventDefault();enterNode(f.dataset.node);return;}
 }
 if(G.screen!=='combat')return;
 if(['Tab',' ','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))e.preventDefault();
 const result=handleCombatKey(G.ui,G.combat,e.key);
+if(result.action==='scryToggle'){if(scryToggle(G.combat,result.idx)){sfx.select();renderCombat();}return;}
+if(result.action==='scryResolve'){if(result.keepAll&&G.combat.scry)G.combat.scry.picked=[];if(scryResolve(G.combat)){sfx.select();renderCombat();}return;}
 if(result.action==='forecast'){if(forecastResolve(G.combat,result.idx,result.discard)){sfx.select();renderCombat();}return;}
 if(result.action==='play'){sfx.select();playFlow(result.handIndex,result.targetUid);return;}
 if(result.action==='endTurn'){endTurnFlow();return;}
 if(result.changed){
 renderCombat();
-if(G.combat.forecast)announce('Forecast: keys 1 to 3 put a card on top, X discards.');
+if(G.combat.scry)announce('Scry: keys 1 to 5 toggle discard, Enter confirms.');
+else if(G.combat.forecast)announce('Forecast: keys 1 to 3 put a card on top, X discards.');
 else if(G.ui.targeting){
 const foes=livingEnemies(G.combat);
 const aimed=foes[Math.min(G.ui.targetIndex,foes.length-1)];
@@ -493,58 +519,76 @@ if(hooks.onMap&&hooks.onMap(run))return'map';
 }
 return'stuck';
 }
-const KEY_CARDS=['gathering','echostrike','tideecho','doubletoll'];
+const KEY_CARDS=['galedive','divingstrike','gathering','echostrike','doubletoll'];
+function aimAt(run,combat,foe,hit){
+G.run=run;G.combat=combat;G.screen='combat';G.ui=newUi();
+const keyIdx=combat.hand.findIndex((h)=>KEY_CARDS.includes(h.id)&&canPlay(combat,h));
+const atkIdx=keyIdx>=0?keyIdx:combat.hand.findIndex((h)=>canPlay(combat,h)&&cardDef(h).type==='attack');
+if(atkIdx>=0&&foe){G.ui.focusIndex=atkIdx;G.ui.selectedIndex=atkIdx;G.ui.targeting=true;G.ui.targetIndex=Math.max(0,livingEnemies(combat).indexOf(foe));}
+renderCombat();
+if(foe&&hit){
+const el=enemyEl(foe.uid);
+if(el){const c=centerOf(el);juice.floater(c.x+66,c.y-18,`-${hit.hpLoss}`,'flb',true);el.classList.add('sthit');}
+}
+}
+function playOneHit(combat,foe){
+const atkIdx=combat.hand.findIndex((h)=>canPlay(combat,h)&&cardDef(h).type==='attack'&&!KEY_CARDS.includes(h.id));
+if(atkIdx<0||!foe)return null;
+const before=combat.events.length;
+playCard(combat,atkIdx,foe.uid);
+const hit=combat.events.slice(before).find((e)=>e.t==='hit')||null;
+combat.events.length=0;
+return hit;
+}
 function stageCover(){
-for(let off=0;off<400;off+=1){
-const run=newRun((BASE_SEED+off)>>>0,0,'witch');
-for(const id of['gathering','echostrike','splashharpoon','storetide','readswell'])run.deck.push(makeCard(id));
-gainRelic(run,'barnaclecharm');gainRelic(run,'bellrope');
+for(let off=0;off<600;off+=1){
+const run=newRun((BASE_SEED+off)>>>0,0,'gale');
+for(const id of['galedive','divingstrike','gathering','deepreading','heldtide'])run.deck.push(makeCard(id));
+gainRelic(run,'barnaclecharm');gainRelic(run,'galekite');
 run.deck[0].upgraded=true;
+if(autoAdvance(run,{})!=='victory')continue;
+startEndless(run);
 let staged=null;
-const result=autoAdvance(run,{onCombatStart:(r,node,combat)=>{if(node.type==='elite'){staged={node,combat};return true;}return false;}});
+const result=autoAdvance(run,{onCombatStart:(r,node,combat)=>{if(node.type==='elite'){staged=combat;return true;}return false;}});
 if(result!=='combat'||!staged)continue;
-const combat=staged.combat;
 let ok=false;
-for(let guard=0;guard<80&&combat.phase==='player';guard+=1){
-const elite=combat.enemies.find((e)=>e.elite&&e.alive);
-const hasKey=combat.hand.some((h)=>KEY_CARDS.includes(h.id)&&canPlay(combat,h));
-if(combat.surge&&hasKey&&elite&&combat.turn>=3){ok=true;break;}
-autoPlayTurn(combat);
+for(let guard=0;guard<80&&staged.phase==='player';guard+=1){
+const elite=staged.enemies.find((e)=>e.elite&&e.alive);
+const hasKey=staged.hand.some((h)=>KEY_CARDS.includes(h.id)&&canPlay(staged,h));
+if(staged.surge&&hasKey&&elite&&staged.turn>=3){ok=true;break;}
+autoPlayTurn(staged);
 }
 if(!ok)continue;
-const elite=combat.enemies.find((e)=>e.elite&&e.alive);
-const atkIdx=combat.hand.findIndex((h)=>canPlay(combat,h)&&cardDef(h).type==='attack'&&!KEY_CARDS.includes(h.id));
-let hit=null;
-if(atkIdx>=0&&elite){
-const before=combat.events.length;
-playCard(combat,atkIdx,elite.uid);
-hit=combat.events.slice(before).find((e)=>e.t==='hit');
-}
-combat.events.length=0;
-const keyIdx=combat.hand.findIndex((h)=>KEY_CARDS.includes(h.id)&&canPlay(combat,h));
+const elite=staged.enemies.find((e)=>e.elite&&e.alive);
+const hit=playOneHit(staged,elite);
+const keyIdx=staged.hand.findIndex((h)=>KEY_CARDS.includes(h.id)&&canPlay(staged,h));
 if(keyIdx<0||!elite||!elite.alive)continue;
-G.run=run;G.combat=combat;G.startTime=Date.now()-240000;
-G.ui=newUi();
-G.ui.focusIndex=keyIdx;G.ui.selectedIndex=keyIdx;G.ui.targeting=true;
-G.ui.targetIndex=Math.max(0,livingEnemies(combat).indexOf(elite));
-G.screen='combat';
-renderCombat();
-const el=enemyEl(elite.uid);
-if(el){const c=centerOf(el);juice.floater(c.x+66,c.y-18,hit?`-${hit.hpLoss}`:'-13','floater-big',true);el.classList.add('staged-hit');}
+G.startTime=Date.now()-900000;
+aimAt(run,staged,elite,hit);
 return;
 }
 }
-function stageMap(){
-for(let off=0;off<400;off+=1){
-const run=newRun((BASE_SEED+off)>>>0,0,'captain');
-gainRelic(run,'barnaclecharm');
-const result=autoAdvance(run,{onMap:(r)=>r.act===3&&r.visited.length>=5});
-if(result==='map'){G.run=run;G.startTime=Date.now()-600000;showMap();return;}
+function stageClass(){G.classId='gale';G.ascension=10;showTitle();}
+function stageScry(){
+const run=newRun(BASE_SEED,0,'gale');
+for(const id of['deepreading','galedive','divingstrike','heldtide'])run.deck.push(makeCard(id));
+gainRelic(run,'seerlens');
+const node=[...run.map.nodes.values()].find((n)=>n.row===0);
+moveTo(run,node.id);run.stats.roomsCleared+=1;
+const combat=startNodeCombat(run,node);
+combat.hand=[makeCard('deepreading'),makeCard('galedive'),makeCard('skyhook'),makeCard('heldtide'),makeCard('brace')];
+combat.drawPile=[makeCard('brace'),makeCard('harpoon'),makeCard('soddenledger'),makeCard('keelhauler'),makeCard('divingstrike')];
+combat.discardPile=[];combat.exhaustPile=[];
+combat.deckSize=combat.hand.length+combat.drawPile.length;
+combat.energy=3;combat.turn=2;
+playCard(combat,0,null);
+scryToggle(combat,2);
+combat.events.length=0;
+G.run=run;G.combat=combat;G.screen='combat';G.ui=newUi();G.startTime=Date.now()-180000;
+renderCombat();
 }
-}
-function stageClass(){G.classId='witch';showTitle();}
 function stageBoss(){
-for(let off=0;off<400;off+=1){
+for(let off=0;off<600;off+=1){
 const run=newRun((BASE_SEED+off)>>>0,0,'sailor');
 for(const id of['gathering','echostrike','splashharpoon','breakersplash','storetide','coralthorns','omensqualls'])run.deck.push(makeCard(id));
 gainRelic(run,'barnaclecharm');gainRelic(run,'bellrope');gainRelic(run,'stormglass');
@@ -553,10 +597,11 @@ let bossCombat=null;
 const result=autoAdvance(run,{onCombatStart:(r,node,combat)=>{if(node.type==='boss'&&r.act===3){bossCombat=combat;return true;}return false;}});
 if(result!=='combat'||!bossCombat)continue;
 let lastHit=null;let ok=false;
-for(let t=0;t<40&&bossCombat.phase==='player';t+=1){
+for(let t=0;t<50&&bossCombat.phase==='player';t+=1){
 const boss=bossCombat.enemies.find((e)=>e.boss);
-const dramatic=boss&&(boss.intent.kind==='charge'||boss.intent.kind==='slam')&&bossCombat.surge&&boss.hp<=62;
-const fallback=t>30&&boss&&(boss.intent.kind==='charge'||boss.intent.kind==='slam')&&bossCombat.surge;
+const phase3=boss&&boss.hp<=Math.floor(boss.maxHp*0.34);
+const dramatic=phase3&&(boss.intent.kind==='charge'||boss.intent.kind==='slam')&&bossCombat.surge;
+const fallback=t>38&&phase3&&(boss.intent.kind==='charge'||boss.intent.kind==='slam');
 if(dramatic||fallback){ok=true;break;}
 const before=bossCombat.events.length;
 autoPlayTurn(bossCombat);
@@ -565,21 +610,13 @@ if(hits.length)lastHit=hits[hits.length-1];
 bossCombat.events.length=0;
 }
 if(!ok)continue;
-G.run=run;G.combat=bossCombat;G.startTime=Date.now()-720000;G.screen='combat';
-G.ui=newUi();
-const keyIdx=bossCombat.hand.findIndex((h)=>canPlay(bossCombat,h)&&cardDef(h).type==='attack');
-if(keyIdx>=0){G.ui.focusIndex=keyIdx;G.ui.selectedIndex=keyIdx;G.ui.targeting=true;G.ui.targetIndex=0;}
-renderCombat();
-const boss=bossCombat.enemies.find((e)=>e.boss);
-if(boss&&lastHit){
-const el=enemyEl(boss.uid);
-if(el){const c=centerOf(el);juice.floater(c.x+74,c.y-8,`-${lastHit.hpLoss}`,'floater-big',true);el.classList.add('staged-hit');}
-}
+G.startTime=Date.now()-720000;
+aimAt(run,bossCombat,bossCombat.enemies.find((e)=>e.boss),lastHit);
 return;
 }
 }
 if(SHOT==='cover')stageCover();
-else if(SHOT==='map')stageMap();
 else if(SHOT==='class')stageClass();
+else if(SHOT==='scry')stageScry();
 else if(SHOT==='boss')stageBoss();
 else showTitle();
